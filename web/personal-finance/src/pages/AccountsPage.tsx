@@ -16,7 +16,7 @@ import {
     updatePerson,
 } from "../api";
 import LoadingOverlay from "../components/LoadingOverlay";
-import MonthYearInput from "../components/MonthYearInput";
+import MonthYearInput from "../ui/MonthYearInput";
 import StatusMessage from "../components/StatusMessage";
 import { formatYearMonth, parseCurrencyInput } from "../format";
 import { useStatus } from "../hooks";

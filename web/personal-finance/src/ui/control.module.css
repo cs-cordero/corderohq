@@ -1,0 +1,76 @@
+/* The look of a text input and a select. */
+
+.control {
+    min-width: 0;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: var(--text);
+}
+
+.control::placeholder {
+    color: var(--placeholder);
+    opacity: 1;
+}
+
+.control:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.row {
+    height: 36px;
+    padding: 0 10px;
+}
+
+.form {
+    height: 40px;
+}
+
+.page {
+    height: 44px;
+}
+
+/* The value differs from the saved value. */
+.changed {
+    border-color: var(--accent);
+}
+
+/* The value has a problem. This border wins over the accent border. */
+.control[aria-invalid="true"] {
+    border-color: var(--warn);
+}
+
+.money {
+    composes: num from "../styles/type.module.css";
+    text-align: right;
+}
+
+/* A select draws its own chevron, so that it looks the same in each browser. */
+.selectWrap {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+}
+
+.select {
+    appearance: none;
+    width: 100%;
+    padding-right: 34px;
+    cursor: pointer;
+}
+
+.chevron {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    margin-top: -6px;
+    pointer-events: none;
+}
+
+.monthYear {
+    display: inline-flex;
+    gap: 8px;
+    min-width: 0;
+}

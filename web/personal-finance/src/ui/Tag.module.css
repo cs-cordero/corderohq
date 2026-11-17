@@ -1,0 +1,33 @@
+.tag {
+    composes: label from "../styles/type.module.css";
+    display: inline-block;
+    border: 1px solid var(--line);
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.neutral {
+    color: var(--muted);
+}
+
+.accent {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.warn {
+    border-color: var(--warn);
+    color: var(--warn);
+}
+
+.filled {
+    background: var(--soft);
+}
+
+.page {
+    padding: 4px 8px;
+}
+
+.small {
+    padding: 1px 6px;
+}

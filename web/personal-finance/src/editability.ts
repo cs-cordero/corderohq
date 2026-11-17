@@ -4,6 +4,7 @@
  * this is only a client-side preview.
  */
 
+import { nextYearMonth } from "./format";
 import { effectiveNow } from "./simulated_date";
 
 export type EditabilityState = "EDITABLE" | "GRACE" | "LOCKED";
@@ -59,4 +60,12 @@ export function editability(yearMonth: string, now: Date = effectiveNow()): Edit
         return "GRACE";
     }
     return "LOCKED";
+}
+
+/**
+ * The last day, as YYYY-MM-DD, that a month in its grace period can change. After this day the month
+ * locks. The grace period ends at midnight ET at the start of day 8 of the next month.
+ */
+export function graceLastDay(yearMonth: string): string {
+    return `${nextYearMonth(yearMonth)}-${String(GRACE_PERIOD_DAYS).padStart(2, "0")}`;
 }

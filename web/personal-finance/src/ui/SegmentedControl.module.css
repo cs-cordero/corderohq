@@ -1,0 +1,56 @@
+.tiles {
+    display: grid;
+    gap: 8px;
+}
+
+.joined {
+    display: inline-flex;
+    border: 1px solid var(--line);
+}
+
+.segment {
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: var(--text-small);
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.tiles .segment {
+    min-width: 92px;
+}
+
+.joined .segment {
+    min-width: 56px;
+    border: 0;
+    border-right: 1px solid var(--line);
+    background: transparent;
+}
+
+.joined .segment:last-child {
+    border-right: 0;
+}
+
+.segment[aria-pressed="true"] {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--bg);
+}
+
+.joined .segment[aria-pressed="true"] {
+    border-right-color: var(--line);
+}
+
+.row {
+    height: 36px;
+}
+
+.form {
+    height: 40px;
+}
+
+.page {
+    height: 44px;
+}

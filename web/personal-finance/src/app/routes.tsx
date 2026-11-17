@@ -1,4 +1,5 @@
 import { Navigate, useSearchParams, type RouteObject } from "react-router";
+import { IS_DEV } from "../dev";
 import AccountsPage from "../pages/AccountsPage";
 import AdminToolsPage from "../pages/AdminToolsPage";
 import AuditLogPage from "../pages/AuditLogPage";
@@ -122,6 +123,16 @@ export const ROUTES: RouteObject[] = [
                     </LegacyPage>
                 ),
             },
+
+            // The kit gallery, only in dev. It loads in its own chunk.
+            ...(IS_DEV
+                ? [
+                      {
+                          path: "kit",
+                          lazy: async () => ({ Component: (await import("../features/kit/KitPage")).default }),
+                      },
+                  ]
+                : []),
 
             // The old paths.
             { path: "budget", element: <RedirectWithQuery to="/allocations" /> },

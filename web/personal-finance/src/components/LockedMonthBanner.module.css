@@ -1,0 +1,35 @@
+.banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    background: var(--soft);
+}
+
+.message {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.message > svg {
+    flex: none;
+}
+
+.override {
+    height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--ink);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: var(--text-small);
+    cursor: pointer;
+}
+
+.override[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--bg);
+}

@@ -1,5 +1,6 @@
 import { NavLink, useLocation } from "react-router";
 import { useAdmin } from "../admin";
+import { IS_DEV } from "../dev";
 import { readMonthParam } from "../hooks/useMonthParam";
 import { cx } from "../ui/cx";
 import styles from "./AppShell.module.css";
@@ -12,6 +13,7 @@ interface NavItem {
     // True when only an exact path match makes the item active.
     end?: boolean;
     adminOnly?: boolean;
+    devOnly?: boolean;
 }
 
 interface NavSection {
@@ -43,6 +45,7 @@ const SECTIONS: NavSection[] = [
             { label: "Household", to: "/household" },
             { label: "Audit log", to: "/audit-log" },
             { label: "Admin", to: "/admin", adminOnly: true },
+            { label: "UI kit", to: "/kit", devOnly: true },
         ],
     },
 ];
@@ -65,7 +68,7 @@ export default function SidebarNav() {
                     {section.title && <div className={styles.navHead}>{section.title}</div>}
                     <div className={cx(styles.navItems, section.title && styles.navItemsTitled)}>
                         {section.items
-                            .filter((item) => !item.adminOnly || isAdminUser)
+                            .filter((item) => (!item.adminOnly || isAdminUser) && (!item.devOnly || IS_DEV))
                             .map((item) => (
                                 <NavLink
                                     key={item.to}

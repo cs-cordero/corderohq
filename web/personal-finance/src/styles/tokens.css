@@ -1,7 +1,10 @@
 /* Each design value of the app. A page or a component reads these tokens, and never writes a colour, a
-   font, or a border value itself. `app/theme.ts` sets `data-theme` on the root element. */
+   font, or a border value itself. `app/theme.ts` sets `data-theme` on the root element. The kit gallery
+   also sets `data-theme` on a panel, to show both themes on one page. A panel with `data-theme` must set
+   its own background and text colour. */
 
-:root {
+:root,
+[data-theme="light"] {
     --bg: #ffffff;
     --ink: #0e1116;
     --muted: #5d6470;
@@ -49,7 +52,7 @@
     color-scheme: light;
 }
 
-:root[data-theme="dark"] {
+[data-theme="dark"] {
     --bg: #0e1014;
     --ink: #e7e9ec;
     --muted: #99a0ab;

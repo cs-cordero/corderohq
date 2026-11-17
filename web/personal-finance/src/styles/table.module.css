@@ -1,0 +1,122 @@
+/* The table styles. Use plain <table> markup with these classes:
+
+   <div class={scroll}>
+     <table class={table}>
+       <thead><tr><th class={head}>…</th><th class={cx(head, num)}>…</th></tr></thead>
+       <tbody>                                one <tbody> for each group, so that the stripes start again
+         <tr class={group}><th scope="rowgroup">…</th><td class={num}>…</td></tr>
+         <tr class={row}><th scope="row">…</th><td class={num}>…</td></tr>
+       </tbody>
+       <tbody>
+         <tr class={total}>…</tr>             the Total row, with an ink rule above
+         <tr class={extra}>…</tr>             a muted row below the total, such as Off-budget
+       </tbody>
+     </table>
+   </div> */
+
+.scroll {
+    overflow-x: auto;
+}
+
+.table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.table :is(th, td) {
+    padding: 11px 12px;
+    text-align: left;
+    font-weight: 400;
+}
+
+.table :is(th, td):first-child {
+    padding-left: 10px;
+}
+
+.table :is(th, td):last-child {
+    padding-right: 10px;
+}
+
+/* `composes` works only on a selector with one class. So `.head` and `.num` each have two rules. */
+.head {
+    composes: label from "./type.module.css";
+}
+
+.table .head {
+    padding-top: 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--ink);
+}
+
+/* A cell with a figure. */
+.num {
+    composes: num from "./type.module.css";
+}
+
+.table .num {
+    text-align: right;
+    font-weight: 500;
+}
+
+.table .head.num {
+    font-weight: 400;
+}
+
+/* The group header row: the group name and the totals of the group. */
+.group > :is(th, td) {
+    padding-top: 22px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+}
+
+.group > th {
+    font-family: var(--font-label);
+    font-size: var(--label);
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    text-transform: capitalize;
+}
+
+.row > :is(th, td) {
+    border-bottom: 1px solid var(--soft);
+}
+
+.row:nth-child(even of .row) {
+    background: var(--stripe);
+}
+
+/* A row in the edit state, or a selected row. */
+.selected {
+    background: var(--tint);
+}
+
+.total > :is(th, td) {
+    padding-top: 14px;
+    padding-bottom: 14px;
+    border-top: 1px solid var(--ink);
+    font-weight: 600;
+}
+
+.total > .num {
+    font-weight: 700;
+}
+
+.extra > :is(th, td) {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    color: var(--muted);
+}
+
+.total + .extra > :is(th, td) {
+    border-top: 1px solid var(--line);
+}
+
+/* A muted value, such as "—" for an Actual of zero. */
+.table .muted {
+    color: var(--muted);
+}
+
+.table .warn {
+    color: var(--warn);
+}

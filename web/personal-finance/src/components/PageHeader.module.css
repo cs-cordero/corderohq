@@ -1,0 +1,48 @@
+.header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.titleColumn {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.titleRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+}
+
+.title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--h1);
+    font-weight: 400;
+    line-height: 1.1;
+}
+
+.back {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 14px 0 10px;
+    border: 1px solid var(--line);
+    color: var(--ink);
+    font-size: var(--text-small);
+    text-decoration: none;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}

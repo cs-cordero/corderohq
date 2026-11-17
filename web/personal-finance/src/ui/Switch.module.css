@@ -1,0 +1,38 @@
+.switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    font-size: var(--text-small);
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.track {
+    display: flex;
+    justify-content: flex-start;
+    width: 26px;
+    height: 14px;
+    padding: 2px;
+    border: 1px solid var(--ink);
+    background: transparent;
+}
+
+.knob {
+    width: 8px;
+    height: 8px;
+    background: var(--ink);
+}
+
+.switch[aria-checked="true"] .track {
+    justify-content: flex-end;
+    background: var(--ink);
+}
+
+.switch[aria-checked="true"] .knob {
+    background: var(--bg);
+}

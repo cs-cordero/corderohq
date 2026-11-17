@@ -1,0 +1,65 @@
+.tile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: var(--text-small);
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.checked {
+    border-color: var(--accent);
+}
+
+.disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+/* A square mark for both a radio button and a check box. The checked mark has a filled square inside. */
+.mark {
+    appearance: none;
+    display: grid;
+    flex: none;
+    place-content: center;
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    border: 1px solid currentColor;
+    background: transparent;
+    color: var(--muted);
+    cursor: inherit;
+}
+
+.mark::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    background: currentColor;
+    transform: scale(0);
+}
+
+.mark:checked {
+    color: var(--accent);
+}
+
+.mark:checked::before {
+    transform: scale(1);
+}
+
+.text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.icon {
+    flex: none;
+    margin-left: auto;
+    color: var(--accent);
+}

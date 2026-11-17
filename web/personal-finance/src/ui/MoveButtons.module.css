@@ -1,0 +1,31 @@
+.pair {
+    display: flex;
+    gap: 4px;
+}
+
+.button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.group {
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--ink);
+}
+
+.row {
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--line);
+}
