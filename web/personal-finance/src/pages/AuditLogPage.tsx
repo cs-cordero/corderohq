@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { fetchAllCategories, fetchAllIncomeSources, fetchAuditLog } from "../api";
 import LoadingOverlay from "../components/LoadingOverlay";
 import StatusMessage from "../components/StatusMessage";
 import { formatCurrency } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import type { AuditEntry, AuditUser, Category, IncomeSource } from "../types";
 
 const DEFAULT_LIMIT = 10;
@@ -48,26 +48,19 @@ export default function AuditLogPage() {
     const [limitInput, setLimitInput] = useState<string>(String(DEFAULT_LIMIT));
     const { status, showLoading, showError, clear } = useStatus();
 
-    const load = useCallback(async () => {
-        showLoading("Loading...");
-        try {
-            const [log, cats, sources] = await Promise.all([
-                fetchAuditLog(limit),
-                fetchAllCategories(),
-                fetchAllIncomeSources(),
-            ]);
+    // A new limit loads the log again.
+    useLoad({
+        key: limit,
+        fetch: () => Promise.all([fetchAuditLog(limit), fetchAllCategories(), fetchAllIncomeSources()]),
+        onStart: () => showLoading("Loading..."),
+        onData: ([log, cats, sources]) => {
             setEntries(log);
             setCategories(cats);
             setIncomeSources(sources);
             clear();
-        } catch (err) {
-            showError(err);
-        }
-    }, [limit]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-        load();
-    }, [load]);
+        },
+        onError: showError,
+    });
 
     const applyLimit = () => {
         const parsed = parseInt(limitInput, 10);

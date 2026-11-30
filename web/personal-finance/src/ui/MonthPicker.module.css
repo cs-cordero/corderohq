@@ -1,0 +1,112 @@
+.picker {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+}
+
+.trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-width: 150px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.placeholder {
+    color: var(--placeholder);
+}
+
+.panel {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 6px);
+    width: 252px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 14%);
+}
+
+.left {
+    left: 0;
+}
+
+.right {
+    right: 0;
+}
+
+.yearRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.year {
+    font-size: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.month {
+    height: 38px;
+    padding: 0;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink);
+    font-size: var(--text-small);
+    cursor: pointer;
+}
+
+.month:hover:not(:disabled) {
+    border-color: var(--line);
+}
+
+.month:disabled {
+    color: var(--placeholder);
+    cursor: not-allowed;
+}
+
+/* The current month of the calendar has a line under its name. */
+.today {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+/* The chosen month is filled in. */
+.chosen {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+.chosen:hover:not(:disabled) {
+    border-color: var(--accent);
+}
+
+.footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 8px;
+}
+
+/* On a touch screen, each month is 44px high, and the months have more space between them. */
+@media (pointer: coarse) {
+    .grid {
+        gap: 6px;
+    }
+
+    .month {
+        height: 44px;
+    }
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { DndContext, type DragEndEvent, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -16,10 +16,10 @@ import {
     updatePerson,
 } from "../api";
 import LoadingOverlay from "../components/LoadingOverlay";
-import MonthYearInput from "../components/MonthYearInput";
+import MonthPicker from "../ui/MonthPicker";
 import StatusMessage from "../components/StatusMessage";
 import { formatYearMonth, parseCurrencyInput } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import {
     ACCOUNT_TYPE_LABELS,
     ACCOUNT_TYPE_META,
@@ -186,21 +186,29 @@ export default function AccountsPage() {
 
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 
-    const load = useCallback(async () => {
+    const fetchPage = () => Promise.all([fetchAllAccounts(), fetchProfile()]);
+    const applyPage = ([a, p]: Awaited<ReturnType<typeof fetchPage>>) => {
+        setAccounts(a);
+        setPeople(p);
+        clear();
+    };
+    useLoad({
+        key: "accounts",
+        fetch: fetchPage,
+        onStart: () => showLoading("Loading..."),
+        onData: applyPage,
+        onError: showError,
+    });
+
+    // Load the page again after a change.
+    const load = async () => {
         showLoading("Loading...");
         try {
-            const [a, p] = await Promise.all([fetchAllAccounts(), fetchProfile()]);
-            setAccounts(a);
-            setPeople(p);
-            clear();
+            applyPage(await fetchPage());
         } catch (err) {
             showError(err);
         }
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-        load();
-    }, [load]);
+    };
 
     const peopleById = useMemo(() => new Map(people.map((p) => [p.personId, p])), [people]);
 
@@ -658,11 +666,12 @@ export default function AccountsPage() {
                                 </div>
                                 <div className="loan-term-field">
                                     <label htmlFor="loan-payoff">Payoff month</label>
-                                    <MonthYearInput
+                                    <MonthPicker
                                         id="loan-payoff"
                                         value={form.loanPayoff}
                                         onChange={(v) => setForm({ ...form, loanPayoff: v })}
-                                        minYear={new Date().getFullYear()}
+                                        min={`${new Date().getFullYear()}-01`}
+                                        allowBlank
                                     />
                                 </div>
                             </div>
@@ -848,11 +857,11 @@ export default function AccountsPage() {
                         </div>
                         <div className="form-field">
                             <label htmlFor="person-birth">Birth month</label>
-                            <MonthYearInput
+                            <MonthPicker
                                 id="person-birth"
                                 value={personBirth}
                                 onChange={setPersonBirth}
-                                maxYear={new Date().getFullYear()}
+                                max={`${new Date().getFullYear()}-12`}
                             />
                         </div>
                         <div className="form-actions">
@@ -901,10 +910,11 @@ export default function AccountsPage() {
                                         />
                                     </td>
                                     <td>
-                                        <MonthYearInput
+                                        <MonthPicker
+                                            aria-label="Birth month"
                                             value={editPersonBirth}
                                             onChange={setEditPersonBirth}
-                                            maxYear={new Date().getFullYear()}
+                                            max={`${new Date().getFullYear()}-12`}
                                         />
                                     </td>
                                     <td className="actions">

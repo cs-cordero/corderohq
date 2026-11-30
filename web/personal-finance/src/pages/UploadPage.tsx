@@ -1,10 +1,10 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useAdmin } from "../admin";
 import { ApiError, commitTransactions, fetchAccounts, fetchCategories, uploadTransactions } from "../api";
 import LoadingOverlay from "../components/LoadingOverlay";
 import StatusMessage from "../components/StatusMessage";
 import { formatCurrency } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import { parseCommitValidationsFromError } from "../parsers";
 import {
     CASH_FLOW_ROLE_LABELS,
@@ -67,42 +67,35 @@ export default function UploadPage() {
     // Only a SPENDING or HOLDING account can take an upload.
     const uploadAccounts = useMemo(() => accounts.filter((a) => canTakeUpload(a)), [accounts]);
 
-    useEffect(() => {
-        fetchAccounts()
-            .then(setAccounts)
-            .catch((err: unknown) => showError(err));
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    useLoad({ key: "accounts", fetch: fetchAccounts, onData: setAccounts, onError: showError });
 
     // `flipSigns` sends the file again with every sign flipped. The server must do the work
     // again, because the fingerprint of a row holds its amount.
-    const runUpload = useCallback(
-        async (flipSigns: boolean) => {
-            if (!csvFile || !accountId) return;
-            showLoading("Uploading and analyzing...");
-            try {
-                const text = await csvFile.text();
-                const [result, cats] = await Promise.all([
-                    uploadTransactions(text, accountId, flipSigns),
-                    fetchCategories(),
-                ]);
-                setSignCheck(result.signCheck);
-                setTransactions(result.transactions);
-                setValidations(result.validations);
-                setRemoved(new Set(result.transactions.flatMap((t, i) => (t.duplicate ? [i] : []))));
-                setCategories(cats);
-                setStep("review");
-                const duplicates = result.transactions.filter((t) => t.duplicate).length;
-                showSuccess(
-                    `Found ${result.transactions.length} transactions` +
-                        (duplicates > 0 ? `; ${duplicates} exist already and are not selected` : ""),
-                );
-                setTimeout(clear, 5000);
-            } catch (err) {
-                showError(err);
-            }
-        },
-        [csvFile, accountId], // eslint-disable-line react-hooks/exhaustive-deps
-    );
+    const runUpload = async (flipSigns: boolean) => {
+        if (!csvFile || !accountId) return;
+        showLoading("Uploading and analyzing...");
+        try {
+            const text = await csvFile.text();
+            const [result, cats] = await Promise.all([
+                uploadTransactions(text, accountId, flipSigns),
+                fetchCategories(),
+            ]);
+            setSignCheck(result.signCheck);
+            setTransactions(result.transactions);
+            setValidations(result.validations);
+            setRemoved(new Set(result.transactions.flatMap((t, i) => (t.duplicate ? [i] : []))));
+            setCategories(cats);
+            setStep("review");
+            const duplicates = result.transactions.filter((t) => t.duplicate).length;
+            showSuccess(
+                `Found ${result.transactions.length} transactions` +
+                    (duplicates > 0 ? `; ${duplicates} exist already and are not selected` : ""),
+            );
+            setTimeout(clear, 5000);
+        } catch (err) {
+            showError(err);
+        }
+    };
     const handleUpload = () => runUpload(false);
     const handleFlipSigns = () => runUpload(!(signCheck?.userFlipped ?? false));
 

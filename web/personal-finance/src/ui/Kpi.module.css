@@ -1,0 +1,40 @@
+.row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--line);
+}
+
+/* The KPI is a size container, so that the figure can use the `cqi` unit. */
+.kpi {
+    container-type: inline-size;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 18px 20px 20px 0;
+}
+
+.label {
+    display: flex;
+    align-items: center;
+}
+
+.tip {
+    margin-left: 6px;
+}
+
+.value {
+    font-size: min(var(--kpi), 12cqi);
+    font-weight: 600;
+}
+
+/* A `<Money>` inside takes the size and the weight of the KPI. */
+.kpi .value > * {
+    font-weight: inherit;
+    font-size: inherit;
+}
+
+.warn {
+    color: var(--warn);
+}

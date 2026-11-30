@@ -1,0 +1,38 @@
+.stepper {
+    display: flex;
+    border: 1px solid var(--line);
+}
+
+.stepper button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    border: 0;
+    border-right: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.stepper button:last-child {
+    border-right: 0;
+}
+
+.stepper button:disabled {
+    cursor: not-allowed;
+}
+
+.stepper button:disabled > svg {
+    opacity: 0.45;
+}
+
+.arrow {
+    width: 44px;
+    padding: 0;
+}
+
+.today {
+    padding: 0 16px;
+    font-size: var(--text-small);
+}

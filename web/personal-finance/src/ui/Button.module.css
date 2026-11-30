@@ -1,0 +1,81 @@
+.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 14px;
+    border: 1px solid transparent;
+    color: var(--ink);
+    font-size: var(--text-small);
+    line-height: 1;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+/* The sizes: a control in a table row, in a form or a filter bar, and in the page header. */
+.row {
+    height: 36px;
+    padding: 0 12px;
+}
+
+.form {
+    height: 40px;
+}
+
+.page {
+    height: 44px;
+    padding: 0 16px;
+}
+
+.primary {
+    --face: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+}
+
+/* Only for "Stay on this page" in the leave dialog. */
+.strong {
+    --face: var(--ink);
+    border-color: var(--ink);
+    color: var(--bg);
+    font-weight: 500;
+}
+
+.secondary {
+    border-color: var(--line);
+}
+
+/* A light button with no border, such as "Clear filters". */
+.quiet {
+    --face: color-mix(in oklab, var(--accent) 8%, var(--button-face));
+    color: var(--accent);
+}
+
+.warn {
+    border-color: var(--warn);
+    color: var(--warn);
+}
+
+/* Only for the Save button of the save bar. */
+.save {
+    --face: var(--save);
+    --press-shade: 13%;
+    border: 0;
+    padding: 0 24px;
+    color: var(--on-save);
+    font-size: var(--text);
+    font-weight: 600;
+}
+
+.save:disabled {
+    background: transparent;
+    color: inherit;
+    box-shadow: inset 0 0 0 1px currentColor;
+    opacity: 0.55;
+}

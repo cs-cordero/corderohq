@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useAdmin } from "../admin";
 import {
     createTransaction,
@@ -13,7 +13,7 @@ import MonthPicker from "../components/MonthPicker";
 import StatusMessage from "../components/StatusMessage";
 import { editability } from "../editability";
 import { currentYearMonth, formatCurrency, parseCurrencyInput } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import {
     BUDGET_TREATMENT_LABELS,
     BUDGET_TREATMENTS,
@@ -65,27 +65,33 @@ export default function TransactionsPage() {
     // The ledger hides SKIP rows by default.
     const [showSkipped, setShowSkipped] = useState(false);
 
-    const load = useCallback(async () => {
+    const fetchPage = () => Promise.all([fetchTransactions(month), fetchAllCategories(), fetchCategories()]);
+    const applyPage = ([txns, cats, activeCats]: Awaited<ReturnType<typeof fetchPage>>) => {
+        setTransactions(txns);
+        setAllCategories(cats);
+        setActiveCategories(activeCats);
+        setSelected(new Set());
+        clear();
+    };
+
+    // A new month loads the page again.
+    useLoad({
+        key: month,
+        fetch: fetchPage,
+        onStart: () => showLoading("Loading..."),
+        onData: applyPage,
+        onError: showError,
+    });
+
+    // Load the page again after a change.
+    const load = async () => {
         showLoading("Loading...");
         try {
-            const [txns, cats, activeCats] = await Promise.all([
-                fetchTransactions(month),
-                fetchAllCategories(),
-                fetchCategories(),
-            ]);
-            setTransactions(txns);
-            setAllCategories(cats);
-            setActiveCategories(activeCats);
-            setSelected(new Set());
-            clear();
+            applyPage(await fetchPage());
         } catch (err) {
             showError(err);
         }
-    }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-        load();
-    }, [load]);
+    };
 
     const categoryName = useCallback(
         (id: string | undefined) => {

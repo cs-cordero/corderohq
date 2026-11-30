@@ -1644,7 +1644,26 @@ React and TypeScript, built by Vite. The router is React Router 8 (`react-router
   `styles/base.css` holds the reset, the body font, and the focus ring. `styles/fonts.css` declares
   Mioya, from `assets/fonts/mioya/`. Instrument Sans and Fraunces come from their `@fontsource-variable`
   packages.
-- A component keeps its styles in a CSS Module next to it.
+- A component keeps its styles in a CSS Module next to it. `styles/type.module.css` holds the label
+  style and the figure style, and `styles/table.module.css` holds the table classes. A page never
+  writes a colour, a font, or a border value.
+
+The shared parts of the new pages:
+
+- `ui/` holds the primitives with no domain knowledge: `Button`, `IconButton`, `Icon`, `Field`,
+  `TextInput`, `Select`, `MoneyInput`, `MonthPicker`, `ChoiceTile`, `SegmentedControl`, `Switch`,
+  `Tag`, `Toggletip`, `Kpi`, `ProgressBar`, `EmptyState`, `InlineConfirm`, `ErrorNotice`,
+  `Pagination`, and `MoveButtons`.
+- `components/` holds the parts that know the domain: `PageHeader`, `MonthStepper`,
+  `MonthStateTag`, `LockedMonthBanner`, `SaveBar`, `LeaveDialog`, and `Money`.
+- `hooks/` holds `useAsyncData` (the data of a page), `useDraftMap` (a draft for each changed row),
+  `useSavedFlash` (the "Saved …" message), `useLeaveGuard` (the question before the user leaves a
+  page with unsaved work), and `useMonthParam`.
+- In dev, `/kit` shows each shared part in each state, in both themes. The sidebar has a "UI kit"
+  link in dev only.
+
+The unit tests use Vitest. They test only pure modules, such as `format.ts` and `hooks/draftMap.ts`.
+Run `npm test` from `web/personal-finance/`.
 
 The routes:
 
@@ -1723,6 +1742,9 @@ The Python unit tests are in `lambda/tests/`. These files hold the budget tests:
 `uv run pytest` from `lambda/`.
 
 The CDK tests are in `infra/test/`. Run `npm test` from `infra/`.
+
+The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`. Run `npm test` from
+`web/personal-finance/`.
 
 ## Key Design Decisions
 

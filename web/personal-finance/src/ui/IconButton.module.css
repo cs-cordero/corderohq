@@ -1,0 +1,35 @@
+.iconButton {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.iconButton:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.row {
+    width: 36px;
+    height: 36px;
+}
+
+.page {
+    width: 44px;
+    height: 44px;
+}
+
+/* No border and no background. It takes the text colour of its parent, as in the save bar. */
+.bare {
+    border-color: transparent;
+    color: inherit;
+}
+
+.muted {
+    color: var(--muted);
+}

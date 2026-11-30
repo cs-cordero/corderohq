@@ -1,0 +1,36 @@
+/*
+ * Text styles that many components share. A component imports this file and adds the class in its TSX,
+ * such as `cx(typeStyles.label, styles.label)`. Do not use `composes` from this file: the dev server
+ * then does not show a change to this file until a restart.
+ *
+ * `main.tsx` loads this file before each component, so that a component rule comes later and wins
+ * over these rules.
+ */
+
+/* Each 11px or 12px text of the mockup: a column head, a KPI name, a field label, a tag. */
+.label {
+    font-family: var(--font-label);
+    font-size: var(--label);
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    text-transform: capitalize;
+    color: var(--muted);
+}
+
+/* A figure: money or a date. A figure keeps the mockup size. */
+.num {
+    font-size: var(--figure);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums lining-nums;
+    white-space: nowrap;
+}
+
+/* Text for a screen reader only. */
+.srOnly {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}

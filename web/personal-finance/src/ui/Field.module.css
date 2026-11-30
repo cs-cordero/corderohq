@@ -1,0 +1,11 @@
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.problem {
+    font-size: var(--text-small);
+    color: var(--warn);
+}

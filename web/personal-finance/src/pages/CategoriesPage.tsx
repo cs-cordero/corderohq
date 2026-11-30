@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { DndContext, type DragEndEvent, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -19,7 +19,7 @@ import {
 import LoadingOverlay from "../components/LoadingOverlay";
 import StatusMessage from "../components/StatusMessage";
 import { formatYearMonth } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import type { Category, CategoryGroup } from "../types";
 
 interface PendingDeactivation {
@@ -134,23 +134,31 @@ export default function CategoriesPage() {
 
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 
-    const load = useCallback(async () => {
+    const fetchPage = () => Promise.all([fetchCategoryGroups(), fetchAllCategories()]);
+    const applyPage = ([g, c]: Awaited<ReturnType<typeof fetchPage>>) => {
+        setGroups(g);
+        setCategories(c);
+        // Default the new-category group selector to the first group when none picked yet.
+        if (g.length > 0 && !newGroupId) setNewGroupId(g[0].groupId);
+        clear();
+    };
+    useLoad({
+        key: "categories",
+        fetch: fetchPage,
+        onStart: () => showLoading("Loading..."),
+        onData: applyPage,
+        onError: showError,
+    });
+
+    // Load the page again after a change.
+    const load = async () => {
         showLoading("Loading...");
         try {
-            const [g, c] = await Promise.all([fetchCategoryGroups(), fetchAllCategories()]);
-            setGroups(g);
-            setCategories(c);
-            // Default the new-category group selector to the first group when none picked yet.
-            if (g.length > 0 && !newGroupId) setNewGroupId(g[0].groupId);
-            clear();
+            applyPage(await fetchPage());
         } catch (err) {
             showError(err);
         }
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-        load();
-    }, [load]);
+    };
 
     // Groups have a single lifecycle state now — they either exist or they don't.
     // Just sort by order.

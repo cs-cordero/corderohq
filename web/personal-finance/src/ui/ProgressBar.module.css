@@ -1,0 +1,30 @@
+.track {
+    position: relative;
+    background: var(--soft);
+}
+
+.month {
+    height: 4px;
+}
+
+.row {
+    height: 2px;
+}
+
+.fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--accent);
+}
+
+.warn {
+    background: var(--warn);
+}
+
+.marker {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 1px;
+    background: var(--ink);
+}

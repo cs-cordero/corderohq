@@ -1,11 +1,11 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { fetchAllCategories, fetchCategoryGroups, fetchSummary } from "../api";
 import MonthPicker from "../components/MonthPicker";
 import LeftToAssign from "../components/LeftToAssign";
 import LoadingOverlay from "../components/LoadingOverlay";
 import StatusMessage from "../components/StatusMessage";
 import { currentYearMonth, formatCurrency } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import type { Category, CategoryGroup, Summary, SummaryCategory } from "../types";
 
 export default function SummaryPage() {
@@ -15,26 +15,19 @@ export default function SummaryPage() {
     const [groups, setGroups] = useState<CategoryGroup[]>([]);
     const { status, showLoading, showError, clear } = useStatus();
 
-    const load = useCallback(async () => {
-        showLoading("Loading...");
-        try {
-            const [s, cats, grps] = await Promise.all([
-                fetchSummary(month),
-                fetchAllCategories(),
-                fetchCategoryGroups(),
-            ]);
+    // A new month loads the page again.
+    useLoad({
+        key: month,
+        fetch: () => Promise.all([fetchSummary(month), fetchAllCategories(), fetchCategoryGroups()]),
+        onStart: () => showLoading("Loading..."),
+        onData: ([s, cats, grps]) => {
             setSummary(s);
             setCategories(cats);
             setGroups(grps);
             clear();
-        } catch (err) {
-            showError(err);
-        }
-    }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-        load();
-    }, [load]);
+        },
+        onError: showError,
+    });
 
     const renderName = (cat: SummaryCategory) => {
         if (cat.historicalName) return `${cat.historicalName} (renamed to: ${cat.name})`;

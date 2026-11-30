@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { useAdmin } from "../admin";
 import {
     ApiError,
@@ -21,7 +21,7 @@ import ScopeChoice from "../components/ScopeChoice";
 import StatusMessage from "../components/StatusMessage";
 import { editability } from "../editability";
 import { currentYearMonth, formatCurrency, parseCurrencyInput } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import {
     DEDUCTION_KIND_LABELS,
     DEDUCTION_KINDS,
@@ -423,29 +423,35 @@ export default function IncomePage() {
     // A future month is sparse, the same as the budget: it goes through /update, not /replace.
     const isFutureMonth = month > currentYearMonth();
 
-    const load = useCallback(async () => {
+    const fetchPage = () => Promise.all([fetchIncomeMonth(month), fetchAllIncomeSources(), fetchProfile()]);
+    const applyPage = ([monthData, allSources, allPeople]: Awaited<ReturnType<typeof fetchPage>>) => {
+        setIncome(monthData);
+        setSources(allSources);
+        setPeople(allPeople);
+        setEditingId(null);
+        setEditDraft(null);
+        setOneTimeDraft(null);
+        clear();
+    };
+
+    // A new month loads the page again.
+    useLoad({
+        key: month,
+        fetch: fetchPage,
+        onStart: () => showLoading("Loading..."),
+        onData: applyPage,
+        onError: showError,
+    });
+
+    // Load the page again after a change.
+    const load = async () => {
         showLoading("Loading...");
         try {
-            const [monthData, allSources, allPeople] = await Promise.all([
-                fetchIncomeMonth(month),
-                fetchAllIncomeSources(),
-                fetchProfile(),
-            ]);
-            setIncome(monthData);
-            setSources(allSources);
-            setPeople(allPeople);
-            setEditingId(null);
-            setEditDraft(null);
-            setOneTimeDraft(null);
-            clear();
+            applyPage(await fetchPage());
         } catch (err) {
             showError(err);
         }
-    }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-        load();
-    }, [load]);
+    };
 
     const activeSources = useMemo(() => sources.filter((s) => s.active), [sources]);
 
