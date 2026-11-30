@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Children, type CSSProperties, type ReactNode } from "react";
 import typeStyles from "../styles/type.module.css";
 import styles from "./Kpi.module.css";
 import { cx } from "./cx";
@@ -10,11 +10,17 @@ interface KpiRowProps {
     children: ReactNode;
 }
 
-/** A row of KPIs with an ink rule above. The columns wrap on a narrow screen. */
+/**
+ * A row of KPIs with an ink rule above. On a narrow screen, four KPIs go to 2 × 2 and then to one
+ * column. Three KPIs go to one column. The rows are always full, with no KPI alone on a row.
+ */
 export function KpiRow({ label, children }: KpiRowProps) {
+    const count = Children.count(children);
     return (
-        <section aria-label={label} className={styles.row}>
-            {children}
+        <section aria-label={label} className={styles.frame}>
+            <div className={styles.row} data-count={count} style={{ "--kpi-count": count } as CSSProperties}>
+                {children}
+            </div>
         </section>
     );
 }

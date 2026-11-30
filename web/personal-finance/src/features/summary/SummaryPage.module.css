@@ -1,0 +1,33 @@
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+}
+
+/* The text in place of the content while the data loads. */
+.loading {
+    margin: 0;
+    color: var(--muted);
+}
+
+.progressFigure {
+    color: var(--ink);
+}
+
+.table {
+    min-width: 620px;
+}
+
+.numColumn {
+    width: 130px;
+}
+
+.barColumn {
+    width: 60px;
+}
+
+/* "(renamed to: …)" and "(deactivated)" after a category name. */
+.nameNote {
+    color: var(--muted);
+    font-size: var(--text-small);
+}

@@ -21,10 +21,21 @@
     background: var(--warn);
 }
 
-.marker {
-    position: absolute;
-    top: -4px;
-    bottom: -4px;
-    width: 1px;
-    background: var(--ink);
+/* A bar with a text above it. The frame is a size container, so that the text can use the `cqw` unit. */
+.labelled {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+/*
+ * The text moves right to the end of the fill (`--fill` percent of the frame), and back by half of its own
+ * width, so that it is centered there. `clamp` keeps it between the left edge (0) and the right edge (the
+ * frame width minus the text width).
+ */
+.label {
+    display: inline-block;
+    white-space: nowrap;
+    translate: clamp(0px, calc(var(--fill) * 1cqw - 50%), calc(100cqw - 100%));
 }

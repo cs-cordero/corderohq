@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useState } from "react";
+import CarryMarker from "../../components/CarryMarker";
 import LeaveDialog from "../../components/LeaveDialog";
 import LockedMonthBanner from "../../components/LockedMonthBanner";
 import Money from "../../components/Money";
@@ -397,20 +398,11 @@ function Tips() {
     return (
         <Row label="Toggletips: click, tap, or hover. Escape closes.">
             <span className={styles.figureWithTip}>
-                <Toggletip label="This month only" tip="This month only" align="right" className={styles.marker}>
-                    <Icon name="pin" size={13} />
-                </Toggletip>
+                <CarryMarker kind="pin" />
                 <Money value={600_000_000} />
             </span>
             <span className={styles.figureWithTip}>
-                <Toggletip
-                    label="Changes here, carries forward"
-                    tip="Changes here, carries forward"
-                    align="right"
-                    className={styles.marker}
-                >
-                    <Icon name="arrowFromBar" size={13} />
-                </Toggletip>
+                <CarryMarker kind="arrow" />
                 <Money value={1_100_000_000} />
             </span>
             <span className={cx(typeStyles.label, styles.labelWithTip)}>
@@ -430,7 +422,6 @@ function Figures() {
                 <Kpi label="Planned net income" value={<Money value={8_622_000_000} />} />
                 <Kpi label="Budgeted" value={<Money value={8_622_000_000} />} />
                 <Kpi label="Left to assign" value={<Money value={-120_000_000} />} tone="warn" />
-                <Kpi label="Spent" value={<Money value={1_904_390_000} />} />
                 <Kpi
                     label="Invested"
                     value={<Money value={412_880_000_000} cents={false} />}
@@ -439,13 +430,15 @@ function Figures() {
             </KpiRow>
             <Row label="Month progress">
                 <div className={styles.progress}>
-                    <div className={cx(typeStyles.label, styles.progressText)}>
-                        <span>
-                            Spent <span className={cx(typeStyles.num, styles.progressFigure)}>22%</span> of budget
-                        </span>
-                        <span>27% of the month elapsed</span>
-                    </div>
-                    <ProgressBar look="month" value={22} marker={27} />
+                    <ProgressBar
+                        look="month"
+                        value={22}
+                        label={
+                            <span className={typeStyles.label}>
+                                Spent <span className={cx(typeStyles.num, styles.progressFigure)}>22%</span> of budget
+                            </span>
+                        }
+                    />
                 </div>
             </Row>
             <Row label="Row bars: normal, over budget, refund">

@@ -1,5 +1,6 @@
 import { Navigate, useSearchParams, type RouteObject } from "react-router";
 import { IS_DEV } from "../dev";
+import SummaryPage from "../features/summary/SummaryPage";
 import AccountsPage from "../pages/AccountsPage";
 import AdminToolsPage from "../pages/AdminToolsPage";
 import AuditLogPage from "../pages/AuditLogPage";
@@ -7,7 +8,6 @@ import BudgetPage from "../pages/BudgetPage";
 import CategoriesPage from "../pages/CategoriesPage";
 import IncomePage from "../pages/IncomePage";
 import NetWorthEntryPage from "../pages/NetWorthEntryPage";
-import SummaryPage from "../pages/SummaryPage";
 import TransactionsPage from "../pages/TransactionsPage";
 import UploadPage from "../pages/UploadPage";
 import AppShell from "./AppShell";
@@ -54,14 +54,7 @@ export const ROUTES: RouteObject[] = [
     {
         element: <AppShell />,
         children: [
-            {
-                index: true,
-                element: (
-                    <LegacyPage>
-                        <SummaryPage />
-                    </LegacyPage>
-                ),
-            },
+            { index: true, element: <SummaryPage /> },
             { path: "allocations", element: <AllocationsLegacy /> },
             {
                 path: "income",
