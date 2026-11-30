@@ -32,19 +32,18 @@
     height: 44px;
 }
 
-/* The value differs from the saved value. */
+/* The value differs from the saved value. The inset shadow makes the border 2px wide, with no change to the size. */
 .changed {
     border-color: var(--accent);
+}
+
+.changed:not([aria-invalid="true"]) {
+    box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* The value has a problem. This border wins over the accent border. */
 .control[aria-invalid="true"] {
     border-color: var(--warn);
-}
-
-.money {
-    composes: num from "../styles/type.module.css";
-    text-align: right;
 }
 
 /* A select draws its own chevron, so that it looks the same in each browser. */
@@ -67,10 +66,4 @@
     right: 12px;
     margin-top: -6px;
     pointer-events: none;
-}
-
-.monthYear {
-    display: inline-flex;
-    gap: 8px;
-    min-width: 0;
 }

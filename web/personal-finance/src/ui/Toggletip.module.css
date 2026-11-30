@@ -57,5 +57,20 @@
     width: 14px;
     height: 14px;
     border: 1px solid currentColor;
-    font: italic 600 10px/1 Georgia, serif;
+    font:
+        italic 600 10px/1 Georgia,
+        serif;
+}
+
+/* On a touch screen, the "i" mark takes taps in an area of 44 × 44px. The visible mark stays small. */
+@media (pointer: coarse) {
+    .summary {
+        position: relative;
+    }
+
+    .summary::after {
+        content: "";
+        position: absolute;
+        inset: -11px;
+    }
 }

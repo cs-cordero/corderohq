@@ -5,10 +5,6 @@
     min-width: 0;
 }
 
-.label {
-    composes: label from "../styles/type.module.css";
-}
-
 .problem {
     font-size: var(--text-small);
     color: var(--warn);

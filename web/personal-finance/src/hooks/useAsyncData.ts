@@ -1,4 +1,4 @@
-import { type DependencyList, useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 export interface AsyncData<T> {
     data: T | null;
@@ -14,37 +14,55 @@ interface LoadState<T> {
     loading: boolean;
 }
 
+const _START: LoadState<never> = { data: null, error: null, loading: true };
+
 /**
- * Load the data of a page. The loader runs again when a value in `deps` changes. Then the old data goes
- * away at once, because it belongs to the old values. The hook ignores the result of an old request.
+ * Load the data of a page. The loader runs again when `key` changes, such as a new month. Then the old
+ * data goes away at once, because it belongs to the old key. The hook ignores the result of an old
+ * request.
  */
-export function useAsyncData<T>(loader: () => Promise<T>, deps: DependencyList): AsyncData<T> {
-    const [state, setState] = useState<LoadState<T>>({ data: null, error: null, loading: true });
+export function useAsyncData<T>(key: string | number | boolean, loader: () => Promise<T>): AsyncData<T> {
+    const [state, setState] = useState<LoadState<T>>(_START);
+
+    // A new key clears the old data in this render, not in the effect.
+    const [loadedKey, setLoadedKey] = useState(key);
+    if (key !== loadedKey) {
+        setLoadedKey(key);
+        setState(_START);
+    }
+
+    // Each request has a number. Only the result of the last request changes the state. The state
+    // changes only in the callbacks of the request.
     const lastRequest = useRef(0);
+    const request = (load: () => Promise<T>): Promise<void> => {
+        const id = ++lastRequest.current;
+        return load().then(
+            (data) => {
+                if (id === lastRequest.current) setState({ data, error: null, loading: false });
+            },
+            (error: unknown) => {
+                if (id === lastRequest.current) setState((s) => ({ data: s.data, error, loading: false }));
+            },
+        );
+    };
 
-    // The caller gives the deps of the loader, as for `useCallback`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    const load = useCallback(loader, deps);
-
-    const run = useCallback(
-        async (keepData: boolean) => {
-            const request = ++lastRequest.current;
-            setState((s) => ({ data: keepData ? s.data : null, error: null, loading: true }));
-            try {
-                const data = await load();
-                if (request === lastRequest.current) setState({ data, error: null, loading: false });
-            } catch (error) {
-                if (request === lastRequest.current) setState((s) => ({ data: s.data, error, loading: false }));
-            }
-        },
-        [load],
-    );
-
+    const runLoader = useEffectEvent(loader);
     useEffect(() => {
-        void run(false);
-    }, [run]);
+        const id = ++lastRequest.current;
+        runLoader().then(
+            (data) => {
+                if (id === lastRequest.current) setState({ data, error: null, loading: false });
+            },
+            (error: unknown) => {
+                if (id === lastRequest.current) setState((s) => ({ data: s.data, error, loading: false }));
+            },
+        );
+    }, [key]);
 
-    const reload = useCallback(() => run(true), [run]);
+    const reload = () => {
+        setState((s) => ({ ...s, error: null, loading: true }));
+        return request(loader);
+    };
 
     return { ...state, reload };
 }

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useAdmin } from "../admin";
 import {
     ApiError,
@@ -17,7 +17,7 @@ import MonthPicker from "../components/MonthPicker";
 import StatusMessage from "../components/StatusMessage";
 import { editability } from "../editability";
 import { currentYearMonth, formatCurrency, parseCurrencyInput } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import type { BudgetTarget, Category, CategoryGroup, ChangeScope } from "../types";
 
 interface BudgetRow {
@@ -69,49 +69,59 @@ export default function BudgetPage() {
     // future month is sparse: it holds a row only where the user set a value.
     const isFutureMonth = month > currentYearMonth();
 
-    const load = useCallback(async () => {
+    const fetchPage = () =>
+        Promise.all([fetchBudget(month), fetchAllCategories(), fetchCategoryGroups(), fetchIncomeMonth(month)]);
+    const applyPage = ([targets, cats, grps, income]: Awaited<ReturnType<typeof fetchPage>>) => {
+        setCategories(cats);
+        setGroups(grps);
+        setPlannedNetIncome(income.plannedNetIncome);
+
+        const targetMap = new Map<string, BudgetTarget>();
+        for (const t of targets) targetMap.set(t.categoryId, t);
+
+        // A dense month lists only the categories with a stored row in it. A category that the user
+        // made after the month has no row there, and an edit of the month must not make one.
+        const dense = month <= currentYearMonth();
+        const newRows: BudgetRow[] = cats
+            .filter((cat) => targetMap.has(cat.categoryId) || (!dense && cat.active))
+            .map((cat) => {
+                const target = targetMap.get(cat.categoryId);
+                const carried = target?.carriedAmount ?? 0;
+                return {
+                    categoryId: cat.categoryId,
+                    categoryName: cat.active ? cat.name : `${cat.name} (deactivated)`,
+                    amount: target?.pinnedAmount ?? carried,
+                    carried,
+                    hasPinned: target?.pinnedAmount !== undefined,
+                    active: cat.active,
+                    ownCarried: target?.inherited === false,
+                    groupId: cat.groupId,
+                    orderInGroup: cat.orderInGroup,
+                };
+            });
+        setRows(newRows);
+        setEditingId(null);
+        clear();
+    };
+
+    // A new month loads the page again.
+    useLoad({
+        key: month,
+        fetch: fetchPage,
+        onStart: () => showLoading("Loading..."),
+        onData: applyPage,
+        onError: showError,
+    });
+
+    // Load the page again after a change.
+    const load = async () => {
         showLoading("Loading...");
         try {
-            const [targets, cats, grps, income] = await Promise.all([
-                fetchBudget(month),
-                fetchAllCategories(),
-                fetchCategoryGroups(),
-                fetchIncomeMonth(month),
-            ]);
-            setCategories(cats);
-            setGroups(grps);
-            setPlannedNetIncome(income.plannedNetIncome);
-
-            const targetMap = new Map<string, BudgetTarget>();
-            for (const t of targets) targetMap.set(t.categoryId, t);
-
-            // A dense month lists only the categories with a stored row in it. A category that the user
-            // made after the month has no row there, and an edit of the month must not make one.
-            const dense = month <= currentYearMonth();
-            const newRows: BudgetRow[] = cats
-                .filter((cat) => targetMap.has(cat.categoryId) || (!dense && cat.active))
-                .map((cat) => {
-                    const target = targetMap.get(cat.categoryId);
-                    const carried = target?.carriedAmount ?? 0;
-                    return {
-                        categoryId: cat.categoryId,
-                        categoryName: cat.active ? cat.name : `${cat.name} (deactivated)`,
-                        amount: target?.pinnedAmount ?? carried,
-                        carried,
-                        hasPinned: target?.pinnedAmount !== undefined,
-                        active: cat.active,
-                        ownCarried: target?.inherited === false,
-                        groupId: cat.groupId,
-                        orderInGroup: cat.orderInGroup,
-                    };
-                });
-            setRows(newRows);
-            setEditingId(null);
-            clear();
+            applyPage(await fetchPage());
         } catch (err) {
             showError(err);
         }
-    }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
+    };
 
     const groupedRows = useMemo(() => {
         const sortedGroups = [...groups].sort((a, b) => a.order - b.order);
@@ -126,10 +136,6 @@ export default function BudgetPage() {
         }
         return Array.from(buckets.values()).filter((b) => b.rows.length > 0);
     }, [rows, groups]);
-
-    useEffect(() => {
-        load();
-    }, [load]);
 
     // The live total of the targets, with the row that is open for edit at its typed value. The
     // left to assign line then moves while the user types. Only active categories count here,

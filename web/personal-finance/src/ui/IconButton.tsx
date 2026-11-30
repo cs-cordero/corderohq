@@ -2,6 +2,7 @@ import type { ButtonHTMLAttributes } from "react";
 import styles from "./IconButton.module.css";
 import { cx } from "./cx";
 import Icon, { type IconName } from "./Icon";
+import press from "./press.module.css";
 
 interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "children"> {
     icon: IconName;
@@ -31,7 +32,14 @@ export default function IconButton({
             type={type}
             aria-label={label}
             title={title ?? label}
-            className={cx(styles.iconButton, styles[size], look !== "line" && styles[look], className)}
+            className={cx(
+                press.surface,
+                look === "bare" && press.flat,
+                styles.iconButton,
+                styles[size],
+                look !== "line" && styles[look],
+                className,
+            )}
         >
             <Icon name={icon} size={iconSize} />
         </button>

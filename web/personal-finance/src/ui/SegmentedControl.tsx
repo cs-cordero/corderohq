@@ -30,8 +30,7 @@ export default function SegmentedControl<T extends string>({
     className,
 }: SegmentedControlProps<T>) {
     // The tiles share the width in equal parts.
-    const columns =
-        look === "tiles" ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined;
+    const columns = look === "tiles" ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined;
     return (
         <div role="group" aria-label={label} className={cx(styles[look], className)} style={columns}>
             {options.map((option) => (

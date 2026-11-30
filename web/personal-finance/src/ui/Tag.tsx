@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import typeStyles from "../styles/type.module.css";
 import styles from "./Tag.module.css";
 import { cx } from "./cx";
 
@@ -15,7 +16,9 @@ interface TagProps {
 /** A short state text in a thin border, such as "Current", "New", or "Inactive". */
 export default function Tag({ tone = "neutral", size = "small", filled = false, className, children }: TagProps) {
     return (
-        <span className={cx(styles.tag, styles[tone], styles[size], filled && styles.filled, className)}>
+        <span
+            className={cx(typeStyles.label, styles.tag, styles[tone], styles[size], filled && styles.filled, className)}
+        >
             {children}
         </span>
     );

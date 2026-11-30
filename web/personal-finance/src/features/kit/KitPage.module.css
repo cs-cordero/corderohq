@@ -48,14 +48,12 @@
     gap: 8px;
 }
 
-.specimenLabel {
-    composes: label from "../../styles/type.module.css";
-}
-
+/* The items line up at the top, so that the labels and the controls of each field line up. A problem line
+   or a value under a control then goes down, and does not push the field up. */
 .row {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 12px;
 }
 
@@ -83,8 +81,12 @@
     border: 0;
 }
 
+.readout {
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
 .legend {
-    composes: label from "../../styles/type.module.css";
     padding: 0 0 6px;
 }
 
@@ -105,7 +107,6 @@
 }
 
 .labelWithTip {
-    composes: label from "../../styles/type.module.css";
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -119,7 +120,6 @@
 }
 
 .progressText {
-    composes: label from "../../styles/type.module.css";
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
@@ -127,7 +127,6 @@
 }
 
 .progressFigure {
-    composes: num from "../../styles/type.module.css";
     color: var(--ink);
 }
 

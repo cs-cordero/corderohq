@@ -1,4 +1,11 @@
-/* Text styles that many components share. A component uses `composes: label from "…/type.module.css"`. */
+/*
+ * Text styles that many components share. A component imports this file and adds the class in its TSX,
+ * such as `cx(typeStyles.label, styles.label)`. Do not use `composes` from this file: the dev server
+ * then does not show a change to this file until a restart.
+ *
+ * `main.tsx` loads this file before each component, so that a component rule comes later and wins
+ * over these rules.
+ */
 
 /* Each 11px or 12px text of the mockup: a column head, a KPI name, a field label, a tag. */
 .label {

@@ -1,3 +1,5 @@
+import typeStyles from "../styles/type.module.css";
+import { cx } from "./cx";
 import IconButton from "./IconButton";
 import styles from "./Pagination.module.css";
 
@@ -17,7 +19,7 @@ export default function Pagination({ page, pageSize, total, onPageChange, label 
     const last = Math.min(total, (page + 1) * pageSize);
     return (
         <div className={styles.pagination}>
-            <span className={styles.range}>
+            <span className={cx(typeStyles.num, styles.range)}>
                 {first}–{last} of {total}
             </span>
             <div className={styles.buttons}>

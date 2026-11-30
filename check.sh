@@ -20,7 +20,7 @@ usage() {
     cat <<EOF
 Usage: $(basename "$0") [OPTIONS]
 
-Run static checks across the monorepo (pytest, ruff, ty, tsc, eslint, prettier, jest).
+Run static checks across the monorepo (pytest, ruff, ty, tsc, eslint, prettier, jest, vitest).
 
 By default, ruff/eslint/prettier autofix in place. Pass --no-fix for a
 read-only run (CI-style).
@@ -29,8 +29,8 @@ Options:
   -p, --python       Only run Python checks (lambda/)
   -t, --typescript   Only run TypeScript/JS checks (infra/, web/personal-finance/)
   -s, --synth        Also run \`cdk synth\` (opt-in; slow, skipped by default)
-  -n, --no-fix       Don't autofix — just report. pytest, ty, tsc, jest, and
-                     cdk synth are always read-only and unaffected by this flag.
+  -n, --no-fix       Don't autofix — just report. pytest, ty, tsc, jest, vitest,
+                     and cdk synth are always read-only and unaffected by this flag.
   -c, --copy         Also copy combined output to the clipboard (macOS pbcopy)
   -h, --help         Show this help
 
@@ -128,6 +128,7 @@ run_checks() {
             run "personal-finance: tsc"      npx tsc -b
             run "personal-finance: eslint"   npx eslint "${ESLINT_ARGS[@]}" .
             run "personal-finance: prettier" npx prettier "${PRETTIER_ARGS[@]}" .
+            run "personal-finance: vitest"   npm test --silent
         fi
     fi
 

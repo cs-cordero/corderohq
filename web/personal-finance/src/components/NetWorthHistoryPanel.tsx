@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { fetchNetWorthHistory } from "../api";
 import { formatCurrency, formatYearMonth } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import type { Account, NetWorthHistory } from "../types";
 import NetWorthChart from "./NetWorthChart";
 import StatusMessage from "./StatusMessage";
@@ -20,22 +20,21 @@ export default function NetWorthHistoryPanel({ reloadKey, selectedMonth, onSelec
     const [loading, setLoading] = useState(true);
     const { status, showError, clear } = useStatus();
 
-    const load = useCallback(async () => {
-        setLoading(true);
-        try {
-            const h = await fetchNetWorthHistory();
+    // The parent changes `reloadKey` after a save, so the history loads again.
+    useLoad({
+        key: reloadKey,
+        fetch: fetchNetWorthHistory,
+        onStart: () => setLoading(true),
+        onData: (h) => {
             setHistory(h);
             clear();
-        } catch (err) {
-            showError(err);
-        } finally {
             setLoading(false);
-        }
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-        load();
-    }, [load, reloadKey]);
+        },
+        onError: (err) => {
+            showError(err);
+            setLoading(false);
+        },
+    });
 
     const { assets, liabilities } = useMemo(() => {
         const accounts = history?.accounts ?? [];

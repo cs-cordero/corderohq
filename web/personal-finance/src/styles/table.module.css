@@ -6,6 +6,8 @@
        <tbody>                                one <tbody> for each group, so that the stripes start again
          <tr class={group}><th scope="rowgroup">…</th><td class={num}>…</td></tr>
          <tr class={row}><th scope="row">…</th><td class={num}>…</td></tr>
+                                              a control in only some rows: render it in each row,
+                                              with class={reserved} where it does not show
        </tbody>
        <tbody>
          <tr class={total}>…</tr>             the Total row, with an ink rule above
@@ -82,6 +84,12 @@
     border-bottom: 1px solid var(--soft);
 }
 
+/* A row under a group header starts further in than the group name. A table with no groups keeps its rows
+   at the left edge. */
+.table tbody:has(> .group) > .row > :first-child {
+    padding-left: 46px;
+}
+
 .row:nth-child(even of .row) {
     background: var(--stripe);
 }
@@ -110,6 +118,13 @@
 
 .total + .extra > :is(th, td) {
     border-top: 1px solid var(--line);
+}
+
+/* A control that shows only in some rows, such as Revert. Render it in each row and give this class where it
+   does not show. It then keeps its space, so the columns do not move when it shows. A hidden control is out
+   of the tab order and hidden from a screen reader. */
+.reserved {
+    visibility: hidden;
 }
 
 /* A muted value, such as "—" for an Actual of zero. */

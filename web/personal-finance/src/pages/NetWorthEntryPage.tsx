@@ -1,11 +1,11 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { fetchAllAccounts, fetchNetWorthMonth, saveNetWorthMonth, updateAccount } from "../api";
 import LoadingOverlay from "../components/LoadingOverlay";
 import MonthPicker from "../components/MonthPicker";
 import NetWorthHistoryPanel from "../components/NetWorthHistoryPanel";
 import StatusMessage from "../components/StatusMessage";
 import { currentYearMonth, formatCurrency, formatYearMonth, parseCurrencyInput } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import {
     ACCOUNT_TYPE_LABELS,
     ACCOUNT_TYPE_META,
@@ -61,50 +61,64 @@ export default function NetWorthEntryPage() {
 
     const isFuture = yearMonth > currentYearMonth();
 
-    const load = useCallback(async () => {
-        if (yearMonth > currentYearMonth()) {
+    // A future month has no data to load. Its table is empty.
+    const fetchPage = async () => (isFuture ? null : Promise.all([fetchNetWorthMonth(yearMonth), fetchAllAccounts()]));
+    const applyPage = (data: Awaited<ReturnType<typeof fetchPage>>) => {
+        if (data === null) {
             setRows([]);
             setEntries({});
             clear();
             return;
         }
-        showLoading("Loading...");
-        try {
-            const [month, allAccounts] = await Promise.all([fetchNetWorthMonth(yearMonth), fetchAllAccounts()]);
-            setAccountsById(new Map(allAccounts.map((a) => [a.accountId, a])));
-            setRows(month.rows);
+        const [month, allAccounts] = data;
+        setAccountsById(new Map(allAccounts.map((a) => [a.accountId, a])));
+        setRows(month.rows);
 
-            // Seed each per-class cell: a saved value shows as itself (asserted); a
-            // carried prefill shows muted until touched; otherwise blank.
-            const seeded: Record<string, Entry> = {};
-            for (const row of month.rows) {
-                for (const ce of row.classes) {
-                    const key = cellKey(row.accountId, ce.assetClass);
-                    if (ce.value !== null) {
-                        seeded[key] = { raw: formatCurrency(ce.value), touched: true };
-                    } else if (ce.prefill) {
-                        seeded[key] = { raw: formatCurrency(ce.prefill.value), touched: false };
-                    } else {
-                        seeded[key] = { raw: "", touched: false };
-                    }
+        // Seed each per-class cell: a saved value shows as itself (asserted); a
+        // carried prefill shows muted until touched; otherwise blank.
+        const seeded: Record<string, Entry> = {};
+        for (const row of month.rows) {
+            for (const ce of row.classes) {
+                const key = cellKey(row.accountId, ce.assetClass);
+                if (ce.value !== null) {
+                    seeded[key] = { raw: formatCurrency(ce.value), touched: true };
+                } else if (ce.prefill) {
+                    seeded[key] = { raw: formatCurrency(ce.prefill.value), touched: false };
+                } else {
+                    seeded[key] = { raw: "", touched: false };
                 }
             }
-            setEntries(seeded);
+        }
+        setEntries(seeded);
 
-            const noteSeed: Record<string, string> = {};
-            for (const row of month.rows) noteSeed[row.accountId] = row.note ?? "";
-            setNotes(noteSeed);
-            setOpenNote(null);
-            setAddingClassFor(null);
-            clear();
+        const noteSeed: Record<string, string> = {};
+        for (const row of month.rows) noteSeed[row.accountId] = row.note ?? "";
+        setNotes(noteSeed);
+        setOpenNote(null);
+        setAddingClassFor(null);
+        clear();
+    };
+
+    // A new month loads the page again.
+    useLoad({
+        key: yearMonth,
+        fetch: fetchPage,
+        onStart: () => {
+            if (!isFuture) showLoading("Loading...");
+        },
+        onData: applyPage,
+        onError: showError,
+    });
+
+    // Load the page again after a change.
+    const load = async () => {
+        if (!isFuture) showLoading("Loading...");
+        try {
+            applyPage(await fetchPage());
         } catch (err) {
             showError(err);
         }
-    }, [yearMonth]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-        load();
-    }, [load]);
+    };
 
     const setRaw = (key: string, raw: string) => {
         setEntries((prev) => ({ ...prev, [key]: { raw, touched: true } }));
@@ -142,7 +156,8 @@ export default function NetWorthEntryPage() {
 
     // Live totals: each account rolls up its per-class values; excluded accounts are
     // recorded but never counted (mirrors the server).
-    const totals = useMemo(() => {
+    // The sums are small, so they run on each render with no memo.
+    const totals = (() => {
         let assets = 0;
         let liabilities = 0;
         for (const row of rows) {
@@ -153,7 +168,7 @@ export default function NetWorthEntryPage() {
             else assets += subtotal;
         }
         return { assets, liabilities, netWorth: assets - liabilities };
-    }, [rows, entries, accountsById]); // eslint-disable-line react-hooks/exhaustive-deps
+    })();
 
     // Show a bottom Save button once the form is tall (many accounts, or one account
     // with many classes). One asset-class line per row, summed across all accounts.

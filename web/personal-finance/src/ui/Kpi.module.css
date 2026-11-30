@@ -16,7 +16,6 @@
 }
 
 .label {
-    composes: label from "../styles/type.module.css";
     display: flex;
     align-items: center;
 }
@@ -26,7 +25,6 @@
 }
 
 .value {
-    composes: num from "../styles/type.module.css";
     font-size: min(var(--kpi), 12cqi);
     font-weight: 600;
 }

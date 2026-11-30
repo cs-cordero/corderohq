@@ -1651,7 +1651,7 @@ React and TypeScript, built by Vite. The router is React Router 8 (`react-router
 The shared parts of the new pages:
 
 - `ui/` holds the primitives with no domain knowledge: `Button`, `IconButton`, `Icon`, `Field`,
-  `TextInput`, `Select`, `MoneyInput`, `MonthYearInput`, `ChoiceTile`, `SegmentedControl`, `Switch`,
+  `TextInput`, `Select`, `MoneyInput`, `MonthPicker`, `ChoiceTile`, `SegmentedControl`, `Switch`,
   `Tag`, `Toggletip`, `Kpi`, `ProgressBar`, `EmptyState`, `InlineConfirm`, `ErrorNotice`,
   `Pagination`, and `MoveButtons`.
 - `components/` holds the parts that know the domain: `PageHeader`, `MonthStepper`,

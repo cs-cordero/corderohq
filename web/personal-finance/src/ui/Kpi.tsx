@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import typeStyles from "../styles/type.module.css";
 import styles from "./Kpi.module.css";
 import { cx } from "./cx";
 import Toggletip, { InfoMark } from "./Toggletip";
@@ -31,7 +32,7 @@ interface KpiProps {
 export default function Kpi({ label, value, tone = "normal", tip }: KpiProps) {
     return (
         <div className={styles.kpi}>
-            <div className={styles.label}>
+            <div className={cx(typeStyles.label, styles.label)}>
                 {label}
                 {tip && (
                     <Toggletip label={`About ${label}`} tip={tip} className={styles.tip}>
@@ -39,7 +40,7 @@ export default function Kpi({ label, value, tone = "normal", tip }: KpiProps) {
                     </Toggletip>
                 )}
             </div>
-            <div className={cx(styles.value, tone === "warn" && styles.warn)}>{value}</div>
+            <div className={cx(typeStyles.num, styles.value, tone === "warn" && styles.warn)}>{value}</div>
         </div>
     );
 }

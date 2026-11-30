@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { fetchAllCategories, fetchCategoryDeletionPreview, hardDeleteCategory } from "../api";
 import { useAdmin } from "../admin";
 import LoadingOverlay from "../components/LoadingOverlay";
 import StatusMessage from "../components/StatusMessage";
 import { formatYearMonth } from "../format";
-import { useStatus } from "../hooks";
+import { useLoad, useStatus } from "../hooks";
 import type { Category, DeletionPreview } from "../types";
 
 export default function AdminToolsPage() {
@@ -16,44 +16,44 @@ export default function AdminToolsPage() {
     const [explanation, setExplanation] = useState("");
     const { status, showLoading, showError, showSuccess, clear } = useStatus();
 
-    const loadCategories = useCallback(async () => {
+    // Only an admin user can see this page, so only an admin user loads the categories.
+    useLoad({
+        key: isAdminUser ? "categories" : null,
+        fetch: fetchAllCategories,
+        onData: setCategories,
+        onError: showError,
+    });
+
+    // Load the categories again after a delete.
+    const loadCategories = async () => {
         try {
-            const cats = await fetchAllCategories();
-            setCategories(cats);
+            setCategories(await fetchAllCategories());
         } catch (err) {
             showError(err);
         }
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    };
 
-    useEffect(() => {
-        if (isAdminUser) loadCategories();
-    }, [isAdminUser, loadCategories]);
-
-    // When the dropdown selection changes, fetch the deletion preview for that category.
-    // Resets the confirmation fields so the user can't accidentally re-submit values
-    // from a previous selection.
-    useEffect(() => {
+    // When the dropdown selection changes, reset the confirmation fields, so the user cannot submit
+    // values from a previous selection by accident.
+    const [previewFor, setPreviewFor] = useState(selectedId);
+    if (previewFor !== selectedId) {
+        setPreviewFor(selectedId);
         setPreview(null);
         setConfirmName("");
         setExplanation("");
-        if (!selectedId) return;
-        let cancelled = false;
-        (async () => {
-            showLoading("Loading deletion preview...");
-            try {
-                const result = await fetchCategoryDeletionPreview(selectedId);
-                if (!cancelled) {
-                    setPreview(result);
-                    clear();
-                }
-            } catch (err) {
-                if (!cancelled) showError(err);
-            }
-        })();
-        return () => {
-            cancelled = true;
-        };
-    }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }
+
+    // Then fetch the deletion preview of the selected category.
+    useLoad({
+        key: selectedId === "" ? null : selectedId,
+        fetch: () => fetchCategoryDeletionPreview(selectedId),
+        onStart: () => showLoading("Loading deletion preview..."),
+        onData: (result) => {
+            setPreview(result);
+            clear();
+        },
+        onError: showError,
+    });
 
     if (!isAdminUser) {
         return (

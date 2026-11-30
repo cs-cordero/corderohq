@@ -9,7 +9,7 @@ import table from "../../styles/table.module.css";
 import typeStyles from "../../styles/type.module.css";
 import Button from "../../ui/Button";
 import { cx } from "../../ui/cx";
-import MoneyInput, { readMoneyInput } from "../../ui/MoneyInput";
+import MoneyInput from "../../ui/MoneyInput";
 import Switch from "../../ui/Switch";
 import styles from "./KitPage.module.css";
 
@@ -37,21 +37,17 @@ function wait(ms: number): Promise<void> {
  */
 export default function PatternDemo() {
     const [rows, setRows] = useState(START_ROWS);
-    const { drafts, set, remove, clear } = useDraftMap<string>();
+    const { drafts, set, remove, clear } = useDraftMap<number>();
     const [failNext, setFailNext] = useState(false);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);
     const saved = useSavedFlash();
 
-    // A pending change is a draft with a valid amount that differs from the saved amount.
-    const changes = rows.flatMap((row) => {
-        const raw = drafts.get(row.id);
-        if (raw === undefined) return [];
-        const parsed = readMoneyInput(raw);
-        return [{ row, parsed, changed: parsed.value !== row.amount }];
+    // A pending change is a draft amount that differs from the saved amount.
+    const pending = rows.flatMap((row) => {
+        const amount = drafts.get(row.id);
+        return amount === undefined || amount === row.amount ? [] : [{ row, amount }];
     });
-    const pending = changes.filter((c) => c.changed);
-    const problems = changes.filter((c) => c.parsed.invalid || c.parsed.value === null).length;
 
     const guard = useLeaveGuard(pending.length > 0);
 
@@ -68,19 +64,14 @@ export default function PatternDemo() {
         setRows((current) =>
             current.map((row) => {
                 const change = pending.find((c) => c.row.id === row.id);
-                return change && change.parsed.value !== null ? { ...row, amount: change.parsed.value } : row;
+                return change ? { ...row, amount: change.amount } : row;
             }),
         );
         clear();
         saved.show(`Saved ${pending.length} ${pending.length === 1 ? "change" : "changes"}`);
     };
 
-    let status: string | undefined;
-    if (saveError) {
-        status = saveError;
-    } else if (problems > 0) {
-        status = `${problems} ${problems === 1 ? "row needs" : "rows need"} an amount of $0 or more`;
-    }
+    const status = saveError ?? undefined;
 
     return (
         <div className={styles.demo}>
@@ -109,8 +100,7 @@ export default function PatternDemo() {
                     </thead>
                     <tbody>
                         {rows.map((row) => {
-                            const raw = drafts.get(row.id);
-                            const parsed = readMoneyInput(raw ?? "");
+                            const amount = drafts.get(row.id);
                             return (
                                 <tr key={row.id} className={table.row}>
                                     <th scope="row">{row.name}</th>
@@ -121,19 +111,22 @@ export default function PatternDemo() {
                                         <MoneyInput
                                             size="row"
                                             aria-label={`New amount for ${row.name}`}
-                                            raw={raw ?? (row.amount / 1_000_000).toFixed(2)}
-                                            changed={raw !== undefined && parsed.value !== row.amount}
-                                            invalid={raw !== undefined && parsed.value === null}
-                                            onChange={(value) => set(row.id, value.raw)}
+                                            value={amount ?? row.amount}
+                                            changed={amount !== undefined && amount !== row.amount}
+                                            onChange={(value) => set(row.id, value ?? 0)}
                                             className={styles.amountInput}
                                         />
                                     </td>
                                     <td>
-                                        {raw !== undefined && (
-                                            <Button size="row" icon="revert" onClick={() => remove(row.id)}>
-                                                Revert
-                                            </Button>
-                                        )}
+                                        {/* The button is always there, so its column keeps its width. */}
+                                        <Button
+                                            size="row"
+                                            icon="revert"
+                                            onClick={() => remove(row.id)}
+                                            className={cx(amount === undefined && table.reserved)}
+                                        >
+                                            Revert
+                                        </Button>
                                     </td>
                                 </tr>
                             );
@@ -151,7 +144,7 @@ export default function PatternDemo() {
                     setSaveError(null);
                 }}
                 saving={saving}
-                saveDisabled={problems > 0 || pending.length === 0}
+                saveDisabled={pending.length === 0}
                 savedMessage={saved.message}
                 onDismissSaved={saved.dismiss}
             />

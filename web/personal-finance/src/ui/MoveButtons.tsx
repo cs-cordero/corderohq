@@ -1,6 +1,7 @@
 import { cx } from "./cx";
 import Icon from "./Icon";
 import styles from "./MoveButtons.module.css";
+import press from "./press.module.css";
 
 interface MoveButtonsProps {
     /** The name of the item, such as "Groceries". The button labels use it. */
@@ -32,7 +33,7 @@ export default function MoveButtons({
                 title={`Move ${noun}up`}
                 disabled={upDisabled}
                 onClick={onUp}
-                className={cx(styles.button, styles[size])}
+                className={cx(press.surface, styles.button, styles[size])}
             >
                 <Icon name="arrowUp" size={iconSize} />
             </button>
@@ -42,7 +43,7 @@ export default function MoveButtons({
                 title={`Move ${noun}down`}
                 disabled={downDisabled}
                 onClick={onDown}
-                className={cx(styles.button, styles[size])}
+                className={cx(press.surface, styles.button, styles[size])}
             >
                 <Icon name="arrowDown" size={iconSize} />
             </button>

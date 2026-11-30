@@ -1,5 +1,4 @@
 .tag {
-    composes: label from "../styles/type.module.css";
     display: inline-block;
     border: 1px solid var(--line);
     line-height: 1.3;

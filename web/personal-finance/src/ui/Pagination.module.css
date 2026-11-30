@@ -7,7 +7,6 @@
 }
 
 .range {
-    composes: num from "../styles/type.module.css";
     font-size: 13px;
     color: var(--muted);
 }

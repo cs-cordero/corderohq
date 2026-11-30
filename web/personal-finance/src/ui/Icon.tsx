@@ -15,7 +15,12 @@ const ICONS = {
     back: { viewBox: 16, strokeWidth: 1.6, body: <path d="M10 3L5 8l5 5" /> },
     arrowUp: { viewBox: 16, strokeWidth: 1.6, body: <path d="M3.5 10l4.5-4.5 4.5 4.5" /> },
     arrowDown: { viewBox: 16, strokeWidth: 1.6, body: <path d="M3.5 6l4.5 4.5 4.5-4.5" /> },
-    pin: { viewBox: 16, strokeWidth: 1.4, square: true, body: <path d="M5 2h6M6.5 2v4.5L4 9.5h8L9.5 6.5V2M8 9.5V15" /> },
+    pin: {
+        viewBox: 16,
+        strokeWidth: 1.4,
+        square: true,
+        body: <path d="M5 2h6M6.5 2v4.5L4 9.5h8L9.5 6.5V2M8 9.5V15" />,
+    },
     arrowFromBar: { viewBox: 16, strokeWidth: 1.4, square: true, body: <path d="M2.5 3v10M5.5 8h8M10.5 5l3 3-3 3" /> },
     lock: {
         viewBox: 16,
@@ -30,7 +35,12 @@ const ICONS = {
     check: { viewBox: 16, strokeWidth: 1.8, body: <path d="M3 8.5l3 3 7-7" /> },
     close: { viewBox: 16, strokeWidth: 1.5, body: <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /> },
     plus: { viewBox: 16, strokeWidth: 1.6, body: <path d="M8 2v12M2 8h12" /> },
-    revert: { viewBox: 16, strokeWidth: 1.5, square: true, body: <path d="M5.5 3L2.5 6l3 3M2.5 6h7a4 4 0 0 1 0 8H6" /> },
+    revert: {
+        viewBox: 16,
+        strokeWidth: 1.5,
+        square: true,
+        body: <path d="M5.5 3L2.5 6l3 3M2.5 6h7a4 4 0 0 1 0 8H6" />,
+    },
     upload: { viewBox: 24, strokeWidth: 1.5, square: true, body: <path d="M12 16V4M7 9l5-5 5 5M4 20h16" /> },
     flip: {
         viewBox: 16,

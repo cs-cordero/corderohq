@@ -8,6 +8,7 @@ import PageHeader from "../../components/PageHeader";
 import SaveBar from "../../components/SaveBar";
 import { addMonths, currentYearMonth, formatMonthName } from "../../format";
 import table from "../../styles/table.module.css";
+import typeStyles from "../../styles/type.module.css";
 import Button, { LinkButton } from "../../ui/Button";
 import ChoiceTile from "../../ui/ChoiceTile";
 import { cx } from "../../ui/cx";
@@ -18,8 +19,8 @@ import Icon, { ICON_NAMES } from "../../ui/Icon";
 import IconButton from "../../ui/IconButton";
 import InlineConfirm from "../../ui/InlineConfirm";
 import Kpi, { KpiRow } from "../../ui/Kpi";
-import MoneyInput, { type MoneyValue } from "../../ui/MoneyInput";
-import MonthYearInput from "../../ui/MonthYearInput";
+import MoneyInput from "../../ui/MoneyInput";
+import MonthPicker from "../../ui/MonthPicker";
 import MoveButtons from "../../ui/MoveButtons";
 import Pagination from "../../ui/Pagination";
 import ProgressBar from "../../ui/ProgressBar";
@@ -54,7 +55,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Row({ label, children }: { label?: string; children: ReactNode }) {
     return (
         <div className={styles.specimen}>
-            {label && <div className={styles.specimenLabel}>{label}</div>}
+            {label && <div className={typeStyles.label}>{label}</div>}
             <div className={styles.row}>{children}</div>
         </div>
     );
@@ -69,7 +70,7 @@ function Buttons() {
                 <Button variant="primary">New category</Button>
                 <Button variant="secondary">New group</Button>
                 <Button variant="warn">Delete group</Button>
-                <Button variant="text">Clear filters</Button>
+                <Button variant="quiet">Clear filters</Button>
                 <Button variant="strong">Stay on this page</Button>
                 <Button variant="save" icon="check">
                     Save changes
@@ -138,9 +139,65 @@ function Buttons() {
     );
 }
 
+/** A money input with its value under it, to show what the input reports. */
+function MoneySpecimen({
+    label,
+    start,
+    allowNegative,
+    allowBlank,
+    currencySymbol,
+}: {
+    label: string;
+    start: number | null;
+    allowNegative?: boolean;
+    allowBlank?: boolean;
+    currencySymbol?: string;
+}) {
+    const [value, setValue] = useState(start);
+    return (
+        <Field label={label}>
+            <MoneyInput
+                value={value}
+                onChange={setValue}
+                allowNegative={allowNegative}
+                allowBlank={allowBlank}
+                currencySymbol={currencySymbol}
+            />
+            <div className={styles.readout}>Value: {value === null ? "null" : value.toLocaleString("en-US")}</div>
+        </Field>
+    );
+}
+
+/** A month picker with its value under it. */
+function MonthSpecimen({
+    label,
+    start,
+    min,
+    max,
+    allowBlank,
+    align,
+}: {
+    label: string;
+    start: string;
+    min?: string;
+    max?: string;
+    allowBlank?: boolean;
+    align?: "left" | "right";
+}) {
+    const [value, setValue] = useState(start);
+    return (
+        <Field label={label}>
+            <MonthPicker value={value} onChange={setValue} min={min} max={max} allowBlank={allowBlank} align={align} />
+            <div className={styles.readout}>Value: {value === "" ? '""' : value}</div>
+        </Field>
+    );
+}
+
 function Inputs() {
     const [name, setName] = useState("Pet care");
-    const [amount, setAmount] = useState<MoneyValue>({ raw: "1,100.00", value: 1_100_000_000, invalid: false });
+    const [groupName, setGroupName] = useState("Fixed expenses");
+    const [amount, setAmount] = useState<number | null>(1_100_000_000);
+    const [newAmount, setNewAmount] = useState<number | null>(1_200_000_000);
     const [month, setMonth] = useState("2027-06");
     const [group, setGroup] = useState("variable");
     return (
@@ -156,11 +213,11 @@ function Inputs() {
                         <option value="variable">Variable expenses</option>
                     </Select>
                 </Field>
-                <Field label="Monthly amount" problem={amount.invalid ? "Enter an amount of $0 or more." : undefined}>
-                    <MoneyInput raw={amount.raw} onChange={setAmount} />
+                <Field label="Monthly amount">
+                    <MoneyInput value={amount} onChange={setAmount} />
                 </Field>
                 <Field label="Last month">
-                    <MonthYearInput value={month} onChange={setMonth} />
+                    <MonthPicker value={month} onChange={setMonth} />
                 </Field>
             </Row>
             <Row label="States: placeholder, changed, invalid, disabled">
@@ -168,14 +225,32 @@ function Inputs() {
                     <TextInput placeholder="Required" />
                 </Field>
                 <Field label="New amount">
-                    <MoneyInput raw="1,200.00" onChange={() => undefined} changed />
+                    <MoneyInput value={newAmount} onChange={setNewAmount} changed />
                 </Field>
                 <Field label="Name" problem="A group with that name already exists.">
-                    <TextInput value="Fixed expenses" onChange={() => undefined} />
+                    <TextInput value={groupName} onChange={(e) => setGroupName(e.target.value)} />
                 </Field>
                 <Field label="Amount">
-                    <MoneyInput raw="350.00" onChange={() => undefined} disabled />
+                    <MoneyInput value={350_000_000} onChange={() => undefined} disabled />
                 </Field>
+            </Row>
+            <Row label="Money input: the value it reports, in millionths">
+                <MoneySpecimen label="Empty, not blank" start={null} />
+                <MoneySpecimen label="Zero from the parent" start={0} />
+                <MoneySpecimen label="Can be blank" start={null} allowBlank />
+                <MoneySpecimen label="Can be negative" start={-25_500_000} allowNegative />
+                <MoneySpecimen label="Euro" start={1_234_560_000} currencySymbol="€" />
+                <MoneySpecimen label="No symbol" start={1_234_560_000} currencySymbol="" />
+            </Row>
+            <Row label="Month picker: a range, and a month that can be blank">
+                <MonthSpecimen
+                    label="Next 12 months"
+                    start={currentYearMonth()}
+                    min={currentYearMonth()}
+                    max={addMonths(currentYearMonth(), 11)}
+                />
+                <MonthSpecimen label="Payoff month, can be blank" start="" allowBlank />
+                <MonthSpecimen label="Near the right edge" start="2026-03" align="right" />
             </Row>
             <Row label="Sizes: row, form, page">
                 <TextInput size="row" aria-label="Row size" placeholder="36px" />
@@ -198,11 +273,12 @@ function Choices() {
     const [range, setRange] = useState<"12m" | "3y" | "all">("12m");
     const [type, setType] = useState<"budget" | "off" | "skip">("budget");
     const [showSkip, setShowSkip] = useState(false);
+    const [showDeactivated, setShowDeactivated] = useState(true);
     return (
         <>
             <Row label="Choice tiles: radio">
                 <fieldset className={styles.fieldset}>
-                    <legend className={styles.legend}>Applies to</legend>
+                    <legend className={cx(typeStyles.label, styles.legend)}>Applies to</legend>
                     <div className={styles.tilePair}>
                         <ChoiceTile
                             type="radio"
@@ -278,7 +354,7 @@ function Choices() {
                 <Switch checked={showSkip} onChange={setShowSkip}>
                     Show Skip
                 </Switch>
-                <Switch checked onChange={() => undefined}>
+                <Switch checked={showDeactivated} onChange={setShowDeactivated}>
                     Show deactivated (2)
                 </Switch>
             </Row>
@@ -337,7 +413,7 @@ function Tips() {
                 </Toggletip>
                 <Money value={1_100_000_000} />
             </span>
-            <span className={styles.labelWithTip}>
+            <span className={cx(typeStyles.label, styles.labelWithTip)}>
                 Invested
                 <Toggletip label="About Invested" tip="Includes only non-real estate assets">
                     <InfoMark />
@@ -363,9 +439,9 @@ function Figures() {
             </KpiRow>
             <Row label="Month progress">
                 <div className={styles.progress}>
-                    <div className={styles.progressText}>
+                    <div className={cx(typeStyles.label, styles.progressText)}>
                         <span>
-                            Spent <span className={styles.progressFigure}>22%</span> of budget
+                            Spent <span className={cx(typeStyles.num, styles.progressFigure)}>22%</span> of budget
                         </span>
                         <span>27% of the month elapsed</span>
                     </div>
@@ -629,8 +705,8 @@ export default function KitPage() {
             <section className={styles.section}>
                 <h2 className={styles.sectionTitle}>Pattern: pending changes, the save bar, and the leave guard</h2>
                 <p className={styles.note}>
-                    Change an amount, then go to another page. The leave dialog opens. Turn on the switch to make
-                    the next save fail.
+                    Change an amount, then go to another page. The leave dialog opens. Turn on the switch to make the
+                    next save fail.
                 </p>
                 <PatternDemo />
             </section>

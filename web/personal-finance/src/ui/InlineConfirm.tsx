@@ -62,12 +62,7 @@ export default function InlineConfirm({
             </div>
             {explanation && (
                 <Field label="Explanation" className={styles.why}>
-                    <TextInput
-                        size="row"
-                        placeholder="Required"
-                        value={why}
-                        onChange={(e) => setWhy(e.target.value)}
-                    />
+                    <TextInput size="row" placeholder="Required" value={why} onChange={(e) => setWhy(e.target.value)} />
                 </Field>
             )}
             <div className={styles.actions}>

@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext, useId } from "react";
+import typeStyles from "../styles/type.module.css";
 import styles from "./Field.module.css";
 import { cx } from "./cx";
 
@@ -27,7 +28,7 @@ interface FieldProps {
     /** A text that tells the user what is wrong with the value. The control then has a warn border. */
     problem?: ReactNode;
     className?: string;
-    /** One control: `TextInput`, `Select`, `MoneyInput`, or `MonthYearInput`. */
+    /** One control: `TextInput`, `Select`, `MoneyInput`, or `MonthPicker`. */
     children: ReactNode;
 }
 
@@ -37,7 +38,7 @@ export default function Field({ label, problem, className, children }: FieldProp
     const problemId = problem ? `${id}-problem` : undefined;
     return (
         <div className={cx(styles.field, className)}>
-            <label htmlFor={id} className={styles.label}>
+            <label htmlFor={id} className={typeStyles.label}>
                 {label}
             </label>
             <FieldContext value={{ id, problemId }}>{children}</FieldContext>
