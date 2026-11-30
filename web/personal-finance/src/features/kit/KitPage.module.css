@@ -101,11 +101,6 @@
     align-items: center;
 }
 
-.marker {
-    margin-right: 8px;
-    color: var(--accent);
-}
-
 .labelWithTip {
     display: inline-flex;
     align-items: center;
@@ -117,13 +112,6 @@
     flex: 1 1 100%;
     flex-direction: column;
     gap: 10px;
-}
-
-.progressText {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 8px;
 }
 
 .progressFigure {

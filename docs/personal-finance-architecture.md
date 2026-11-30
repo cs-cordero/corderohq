@@ -38,7 +38,8 @@ transaction change — see **Audit scope**.
 ```
 web/personal-finance/    React + TypeScript frontend (Vite)
     src/
-        pages/       Top-level route pages
+        features/    The pages of the new design, one folder for each page
+        pages/       The old route pages, until each one moves to features/
         components/  Shared UI components
         api.ts       Typed API client
         auth.ts      Cognito PKCE auth + token refresh
@@ -1655,14 +1656,19 @@ The shared parts of the new pages:
   `Tag`, `Toggletip`, `Kpi`, `ProgressBar`, `EmptyState`, `InlineConfirm`, `ErrorNotice`,
   `Pagination`, and `MoveButtons`.
 - `components/` holds the parts that know the domain: `PageHeader`, `MonthStepper`,
-  `MonthStateTag`, `LockedMonthBanner`, `SaveBar`, `LeaveDialog`, and `Money`.
+  `MonthStateTag`, `LockedMonthBanner`, `SaveBar`, `LeaveDialog`, `Money`, and `CarryMarker` (the
+  pin or arrow icon before an amount: "This month only" or "Changes here, carries forward").
+- `features/` holds the new pages, one folder for each page. A pure `*.logic.ts` file next to the
+  page holds its rules. `features/summary/` is the Summary page. `features/shared/groupCategories.ts`
+  puts category rows into their groups, in the order of the groups and of the categories.
 - `hooks/` holds `useAsyncData` (the data of a page), `useDraftMap` (a draft for each changed row),
   `useSavedFlash` (the "Saved …" message), `useLeaveGuard` (the question before the user leaves a
   page with unsaved work), and `useMonthParam`.
 - In dev, `/kit` shows each shared part in each state, in both themes. The sidebar has a "UI kit"
   link in dev only.
 
-The unit tests use Vitest. They test only pure modules, such as `format.ts` and `hooks/draftMap.ts`.
+The unit tests use Vitest. They test only pure modules, such as `format.ts`, `hooks/draftMap.ts`,
+and the `*.logic.ts` files.
 Run `npm test` from `web/personal-finance/`.
 
 The routes:
@@ -1686,8 +1692,8 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-**The old pages.** The pages in `pages/` are the pages from before the new design: `SummaryPage`,
-`BudgetPage`, `CategoriesPage`, `IncomePage`, `TransactionsPage`, `UploadPage`, `NetWorthEntryPage`,
+**The old pages.** The pages in `pages/` are the pages from before the new design: `BudgetPage`,
+`CategoriesPage`, `IncomePage`, `TransactionsPage`, `UploadPage`, `NetWorthEntryPage`,
 `AccountsPage`, `AuditLogPage`, and `AdminToolsPage`. The router wraps each one in
 `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
 only inside that block, so they cannot touch the new shell. An old page keeps its own light colours
@@ -1697,8 +1703,7 @@ and `/net-worth/record` redirects to `/net-worth`.
 `IncomePage` shows the recurring incomes of a month in groups by income source, the one-time
 incomes, and the income sources. Each change of a recurring income applies "From this month on"
 (`SET`) or "This month only" (`SET_PIN`). In a dense month, the page sends each recurring income
-again in the `/replace` body. The summary page and the budget page show the shared `LeftToAssign`
-line at the top.
+again in the `/replace` body. The budget page shows the shared `LeftToAssign` line at the top.
 
 `types.ts` holds the response types. `parsers.ts` checks each response at run time before the
 page uses it, so a new field in a response needs a change in both files.

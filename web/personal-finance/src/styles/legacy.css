@@ -209,10 +209,6 @@
         padding: 0.4rem 0.75rem;
     }
 
-    .over-budget td {
-        color: #dc2626;
-    }
-
     /* Forms */
     .add-form {
         display: flex;
@@ -970,11 +966,6 @@
     .badge-budget-treatment-SKIP {
         background: #f1f5f9;
         color: #475569;
-    }
-
-    /* The Off-budget rows below the summary total. */
-    .summary-off-budget-row td {
-        color: #6b21a8;
     }
 
     .row-has-issue {
