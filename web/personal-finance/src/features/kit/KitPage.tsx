@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useState } from "react";
 import CarryMarker from "../../components/CarryMarker";
 import LeaveDialog from "../../components/LeaveDialog";
 import LockedMonthBanner from "../../components/LockedMonthBanner";
@@ -6,10 +6,12 @@ import Money from "../../components/Money";
 import MonthStateTag from "../../components/MonthStateTag";
 import MonthStepper from "../../components/MonthStepper";
 import PageHeader from "../../components/PageHeader";
+import ScopeChoice from "../../components/ScopeChoice";
 import SaveBar from "../../components/SaveBar";
 import { addMonths, currentYearMonth, formatMonthName } from "../../format";
 import table from "../../styles/table.module.css";
 import typeStyles from "../../styles/type.module.css";
+import type { ChangeScope } from "../../types";
 import Button, { LinkButton } from "../../ui/Button";
 import ChoiceTile from "../../ui/ChoiceTile";
 import { cx } from "../../ui/cx";
@@ -266,9 +268,7 @@ function Inputs() {
 }
 
 function Choices() {
-    // Each panel needs its own radio group name, else the two panels share one group.
-    const scopeName = useId();
-    const [scope, setScope] = useState<"THIS_MONTH" | "FORWARD">("FORWARD");
+    const [scope, setScope] = useState<ChangeScope>("FORWARD");
     const [owners, setOwners] = useState({ you: true, spouse: false });
     const [mode, setMode] = useState<"allocate" | "arrange">("allocate");
     const [range, setRange] = useState<"12m" | "3y" | "all">("12m");
@@ -277,30 +277,8 @@ function Choices() {
     const [showDeactivated, setShowDeactivated] = useState(true);
     return (
         <>
-            <Row label="Choice tiles: radio">
-                <fieldset className={styles.fieldset}>
-                    <legend className={cx(typeStyles.label, styles.legend)}>Applies to</legend>
-                    <div className={styles.tilePair}>
-                        <ChoiceTile
-                            type="radio"
-                            name={scopeName}
-                            icon="pin"
-                            checked={scope === "THIS_MONTH"}
-                            onChange={() => setScope("THIS_MONTH")}
-                        >
-                            This month only
-                        </ChoiceTile>
-                        <ChoiceTile
-                            type="radio"
-                            name={scopeName}
-                            icon="arrowFromBar"
-                            checked={scope === "FORWARD"}
-                            onChange={() => setScope("FORWARD")}
-                        >
-                            From this month on
-                        </ChoiceTile>
-                    </div>
-                </fieldset>
+            <Row label="Choice tiles: radio (ScopeChoice)">
+                <ScopeChoice value={scope} onChange={setScope} className={styles.scope} />
             </Row>
             <Row label="Choice tiles: check box">
                 <ChoiceTile type="checkbox" checked={owners.you} onChange={(you) => setOwners({ ...owners, you })}>

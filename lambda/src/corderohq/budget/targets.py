@@ -44,7 +44,7 @@ def parse_replace_targets(payload: Mapping[str, Any]) -> list[ReplaceTarget]:
         try:
             carried_amount = raw.get("carriedAmount")
             if not _is_amount(carried_amount):
-                raise ValueError("carriedAmount must be an integer")
+                raise ValueError("carriedAmount must be an integer of 0 or more")
             targets.append(
                 ReplaceTarget(
                     index=index,
@@ -85,9 +85,12 @@ def parse_update_targets(payload: Mapping[str, Any]) -> list[UpdateTarget]:
 
 
 def _is_amount(value: Any) -> TypeIs[int]:
-    """Return True if `value` is an amount: an integer in millionths of a dollar. A bool is not an amount."""
+    """Return True if `value` is an amount: an integer of 0 or more, in millionths of a dollar.
 
-    return isinstance(value, int) and not isinstance(value, bool)
+    A bool is not an amount. A budget target is never negative.
+    """
+
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _parse_amount_change(raw: Mapping[str, Any], key: str) -> FieldChange[int]:
@@ -99,7 +102,7 @@ def _parse_amount_change(raw: Mapping[str, Any], key: str) -> FieldChange[int]:
     if value is None:
         return Remove()
     if not _is_amount(value):
-        raise ValueError(f"{key} must be an integer or null")
+        raise ValueError(f"{key} must be an integer of 0 or more, or null")
     return SetTo(value)
 
 

@@ -429,7 +429,6 @@ export default function CategoriesPage() {
 
     return (
         <div className="page">
-            <h1>Categories</h1>
             <LoadingOverlay message={status.message} visible={status.type === "loading"} />
             <StatusMessage message={status.type !== "loading" ? status.message : ""} type={status.type} />
 

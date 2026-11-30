@@ -45,7 +45,9 @@ export default function SaveBar({
             {count > 0 ? (
                 <>
                     <div className={styles.summary} role="status">
-                        <span className={styles.count}>{count} unsaved</span>
+                        <span className={styles.count}>
+                            {count} {count === 1 ? "change" : "changes"} unsaved
+                        </span>
                         {status && (
                             <span className={cx(styles.status, statusTone === "error" && styles.error)}>
                                 {statusTone === "error" && <Icon name="warning" size={12} />}

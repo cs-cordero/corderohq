@@ -74,26 +74,14 @@
     border: 1px solid var(--soft);
 }
 
-.fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-}
-
 .readout {
     color: var(--muted);
     font-size: var(--text-small);
 }
 
-.legend {
-    padding: 0 0 6px;
-}
-
-.tilePair {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+/* The scope choice keeps a form width in a row of the gallery. */
+.scope {
+    flex: 0 1 420px;
 }
 
 .figureWithTip {

@@ -1,11 +1,10 @@
 import { Navigate, useSearchParams, type RouteObject } from "react-router";
 import { IS_DEV } from "../dev";
+import AllocationsPage from "../features/allocations/AllocationsPage";
 import SummaryPage from "../features/summary/SummaryPage";
 import AccountsPage from "../pages/AccountsPage";
 import AdminToolsPage from "../pages/AdminToolsPage";
 import AuditLogPage from "../pages/AuditLogPage";
-import BudgetPage from "../pages/BudgetPage";
-import CategoriesPage from "../pages/CategoriesPage";
 import IncomePage from "../pages/IncomePage";
 import NetWorthEntryPage from "../pages/NetWorthEntryPage";
 import TransactionsPage from "../pages/TransactionsPage";
@@ -13,24 +12,6 @@ import UploadPage from "../pages/UploadPage";
 import AppShell from "./AppShell";
 import CallbackPage from "./CallbackPage";
 import LegacyPage from "./LegacyPage";
-
-// One page with two modes: Allocate (the old Budget page) and Arrange (the old Categories page). CP4
-// replaces it.
-function AllocationsLegacy() {
-    const [params] = useSearchParams();
-    const arrange = params.get("view") === "arrange";
-    return (
-        <LegacyPage
-            adminOverride={!arrange}
-            links={[
-                { label: "Allocate", to: "/allocations", current: !arrange },
-                { label: "Arrange", to: "/allocations?view=arrange", current: arrange },
-            ]}
-        >
-            {arrange ? <CategoriesPage /> : <BudgetPage />}
-        </LegacyPage>
-    );
-}
 
 // Keep the query of an old path, so that a link with `?month=` still opens that month.
 function RedirectWithQuery({ to }: { to: string }) {
@@ -55,7 +36,7 @@ export const ROUTES: RouteObject[] = [
         element: <AppShell />,
         children: [
             { index: true, element: <SummaryPage /> },
-            { path: "allocations", element: <AllocationsLegacy /> },
+            { path: "allocations", element: <AllocationsPage /> },
             {
                 path: "income",
                 element: (
