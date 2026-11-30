@@ -86,7 +86,7 @@ from corderohq.budget.transaction_args import (
     parse_update_transaction_args,
 )
 from corderohq.budget.treatment import BudgetTreatment, Classification, parse_classification
-from corderohq.common import Keep, Remove, SetTo, resolve_change
+from corderohq.common import Keep, Remove, SetTo, parse_explanation, parse_name, resolve_change
 from corderohq.networth.snapshots import build_history, build_month_view, compute_prefill
 from corderohq.util import YEAR_MONTH_PATTERN, get_env_var
 
@@ -348,6 +348,8 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
         else:
             return _response(404, "Not found")
+    except _BadRequestError as e:
+        return _response(400, str(e))
     except Exception:
         LOGGER.exception("Unhandled error in personal finance handler")
         return _response(500, "Internal server error")
@@ -370,14 +372,15 @@ def _post_category(event: dict[str, Any], now: datetime) -> dict[str, Any]:
     if body is None:
         return _response(400, "Request body is required")
 
-    name = body.get("name", "")
-    if not name:
-        return _response(400, "name is required")
+    try:
+        name = parse_name(body.get("name"), "name")
+    except ValueError as e:
+        return _response(400, str(e))
 
     # initialTarget is 0 by default, which means "no spend this month". A given value must be an
     # integer in millionths of a dollar, and it must not be negative.
     initial_target = body.get("initialTarget", 0)
-    if not isinstance(initial_target, int) or initial_target < 0:
+    if not isinstance(initial_target, int) or isinstance(initial_target, bool) or initial_target < 0:
         return _response(400, "initialTarget must be a non-negative integer (millionths of a dollar)")
 
     group_id = body.get("groupId")
@@ -421,9 +424,8 @@ def _put_category(event: dict[str, Any], category_id: str) -> dict[str, Any]:
 
     item: dict[str, Any] | None
     if name is not None:
-        if not name:
-            return _response(400, "name must not be empty")
         try:
+            name = parse_name(name, "name")
             item = _CATEGORY_TABLE.update_category(category_id, name)
         except ValueError as e:
             return _response(400, str(e))
@@ -456,8 +458,14 @@ def _deactivate_category(
     """
 
     body = _parse_json_body(event) or {}
-    confirm = bool(body.get("confirm", False))
-    explanation = (body.get("explanation") or "").strip()
+    confirm = body.get("confirm", False)
+    if not isinstance(confirm, bool):
+        return _response(400, "confirm must be true or false")
+    try:
+        # No explanation is an empty string. The check below then refuses it when future values exist.
+        explanation = parse_explanation(body.get("explanation")) or ""
+    except ValueError as e:
+        return _response(400, str(e))
 
     if _CATEGORY_TABLE.get_category_by_id(category_id) is None:
         return _response(404, "Category not found")
@@ -630,10 +638,8 @@ def _post_category_group(event: dict[str, Any]) -> dict[str, Any]:
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-    name = body.get("name", "")
-    if not name:
-        return _response(400, "name is required")
     try:
+        name = parse_name(body.get("name"), "name")
         item = _CATEGORY_GROUP_TABLE.create_category_group(name)
     except ValueError as e:
         return _response(400, str(e))
@@ -644,9 +650,10 @@ def _put_category_group(event: dict[str, Any], group_id: str) -> dict[str, Any]:
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-    name = body.get("name", "")
-    if not name:
-        return _response(400, "name is required")
+    try:
+        name = parse_name(body.get("name"), "name")
+    except ValueError as e:
+        return _response(400, str(e))
     existing = _CATEGORY_GROUP_TABLE.get_category_group_by_id(group_id)
     if existing is None:
         return _response(404, "Group not found")
@@ -707,6 +714,11 @@ def _post_category_groups_reorder(event: dict[str, Any]) -> dict[str, Any]:
     order = body.get("order")
     if not isinstance(order, list) or not all(isinstance(g, str) for g in order):
         return _response(400, "'order' must be a list of groupId strings")
+    # A write with an unknown id would create an item, so the list must name each group that is not a system group,
+    # once. A system group always comes last, so it is not in the list.
+    movable = {g["groupId"] for g in _CATEGORY_GROUP_TABLE.get_all_category_groups() if not g.get("system")}
+    if len(set(order)) != len(order) or set(order) != movable:
+        return _response(400, "'order' must hold each group that is not a system group, once")
     _CATEGORY_GROUP_TABLE.reorder(order)
     return _json_response(200, json.dumps(_CATEGORY_GROUP_TABLE.get_all_category_groups(), default=_json_default))
 
@@ -728,6 +740,17 @@ def _post_categories_reorder(event: dict[str, Any]) -> dict[str, Any]:
         return _response(400, "'order' must be a list of categoryId strings")
     if _CATEGORY_GROUP_TABLE.get_category_group_by_id(group_id) is None:
         return _response(404, "Group not found")
+    # A write with an unknown id would create an item. The list must also hold each category of the group, active or
+    # not, so that no two categories of the group end with the same position.
+    categories = _CATEGORY_TABLE.get_all_categories()
+    known = {c["categoryId"] for c in categories}
+    in_group = {c["categoryId"] for c in categories if c.get("groupId") == group_id}
+    if len(set(order)) != len(order):
+        return _response(400, "'order' must not repeat a categoryId")
+    if not set(order) <= known:
+        return _response(400, "'order' holds an unknown categoryId")
+    if not in_group <= set(order):
+        return _response(400, "'order' must hold each category of the group")
     _CATEGORY_TABLE.reorder_in_group(group_id, order)
     return _json_response(200, json.dumps(_CATEGORY_TABLE.get_all_categories(), default=_json_default))
 
@@ -2576,15 +2599,28 @@ def _get_networth_history() -> dict[str, Any]:
 # --- Helpers ---
 
 
+class _BadRequestError(Exception):
+    """A request that the handler cannot read, such as a body that is not a JSON object. The handler returns a 400."""
+
+
 def _parse_json_body(event: dict[str, Any]) -> dict[str, Any] | None:
-    """Parse the JSON body of an API Gateway event. It decodes base64 when the body needs it."""
+    """Parse the JSON body of an API Gateway event. It decodes base64 when the body needs it.
+
+    Return None for an empty body. Raise _BadRequestError for a body that is not a JSON object.
+    """
 
     raw_body = event.get("body", "")
     if event.get("isBase64Encoded") and raw_body:
         raw_body = base64.b64decode(raw_body).decode("utf-8")
     if not raw_body:
         return None
-    return json.loads(raw_body)
+    try:
+        body = json.loads(raw_body)
+    except json.JSONDecodeError:
+        raise _BadRequestError("The request body is not valid JSON") from None
+    if not isinstance(body, dict):
+        raise _BadRequestError("The request body must be a JSON object")
+    return body
 
 
 def _extract_user(event: dict[str, Any]) -> dict[str, str]:

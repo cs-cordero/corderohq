@@ -154,7 +154,7 @@ function CategoryName({ row, inactive }: { row: SummaryCategory; inactive: boole
         return (
             <>
                 {row.historicalName}
-                <span className={styles.nameNote}> (renamed to: {row.name})</span>
+                <span className={styles.renamed}>(renamed to: {row.name})</span>
             </>
         );
     }

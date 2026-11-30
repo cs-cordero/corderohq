@@ -358,6 +358,13 @@ at a time.
 Every route needs a JWT, and every route sits under `/api`. The handler reads
 `(method, rawPath)`, and sends each request to a private function.
 
+The server checks each request in full, because a client can send any body. A body that is not a
+JSON object gets a `400` on every route. A name of a category or a group must be a string of 1 to
+100 characters after the outer white space is removed, and a duplicate name gets a `400`. An
+explanation is at most 1,000 characters. A reorder of the groups must list each group that is not
+a system group, once. A reorder of the categories of a group must list each category of the group,
+active or not, once, and only known categories. A bad list gets a `400` and changes nothing.
+
 ```
 +--------+------------------------------------------+------------------------------------+
 | Method | Path                                     | Purpose                            |
@@ -1661,7 +1668,7 @@ The shared parts of the new pages:
   pin or arrow icon before an amount: "This month only" or "Changes here, carries forward").
 - `features/` holds the new pages, one folder for each page. A pure `*.logic.ts` file next to the
   page holds its rules. `features/summary/` is the Summary page. `features/allocations/` is the
-  Allocations page; its Arrange mode still shows the old `CategoriesPage`.
+  Allocations page, with its two modes: Allocate (`AllocateView`) and Arrange (`ArrangeView`).
   `features/shared/groupCategories.ts` puts category rows into their groups, in the order of the
   groups and of the categories, and `features/shared/carryMarker.ts` holds the rule for the marker.
 - `hooks/` holds `useAsyncData` (the data of a page), `useDraftMap` (a draft for each changed row),
@@ -1695,9 +1702,8 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-**The old pages.** The pages in `pages/` are the pages from before the new design: `CategoriesPage`
-(the Arrange mode of Allocations), `IncomePage`, `TransactionsPage`, `UploadPage`,
-`NetWorthEntryPage`, `AccountsPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in
+**The old pages.** The pages in `pages/` are the pages from before the new design: `IncomePage`,
+`TransactionsPage`, `UploadPage`, `NetWorthEntryPage`, `AccountsPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in
 `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
 only inside that block, so they cannot touch the new shell. An old page keeps its own light colours
 in the dark theme. Until Household and Record month exist, `/household` redirects to `/accounts`,

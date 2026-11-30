@@ -11,7 +11,6 @@ import {
     replaceBudget,
     updateBudget,
 } from "../../api";
-import LegacyPage from "../../app/LegacyPage";
 import LeaveDialog from "../../components/LeaveDialog";
 import MonthStateTag from "../../components/MonthStateTag";
 import MonthStepper from "../../components/MonthStepper";
@@ -24,12 +23,13 @@ import { useDraftMap } from "../../hooks/useDraftMap";
 import { useLeaveGuard } from "../../hooks/useLeaveGuard";
 import { useMonthParam } from "../../hooks/useMonthParam";
 import { useSavedFlash } from "../../hooks/useSavedFlash";
-import CategoriesPage from "../../pages/CategoriesPage";
 import { describeError } from "../../ui/describeError";
 import ErrorNotice from "../../ui/ErrorNotice";
 import SegmentedControl from "../../ui/SegmentedControl";
 import { type AllocDraft, buildRows, monthKind, pendingChanges, planSave } from "./allocate.logic";
 import AllocateView from "./AllocateView";
+import { type ArrangeUi, arrangeDirty, CLOSED_UI } from "./arrange.logic";
+import ArrangeView from "./ArrangeView";
 import styles from "./Allocations.module.css";
 
 async function loadAllocations(month: string) {
@@ -90,7 +90,10 @@ export default function AllocationsPage() {
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState<unknown>(null);
     const saved = useSavedFlash();
-    const guard = useLeaveGuard(pending.length > 0);
+    // The forms and the renames of Arrange mode live here too, so that the leave guard sees them, and a
+    // mode change keeps them.
+    const [arrangeUi, setArrangeUi] = useState<ArrangeUi>(CLOSED_UI);
+    const guard = useLeaveGuard(pending.length > 0 || arrangeDirty(arrangeUi));
 
     const setMode = (mode: "allocate" | "arrange") => {
         setParams((previous) => {
@@ -156,9 +159,7 @@ export default function AllocationsPage() {
             />
 
             {arrange ? (
-                <LegacyPage>
-                    <CategoriesPage />
-                </LegacyPage>
+                <ArrangeView ui={arrangeUi} setUi={setArrangeUi} />
             ) : (
                 <>
                     {error !== null && <ErrorNotice error={error} onRetry={() => void reload()} />}
@@ -173,7 +174,18 @@ export default function AllocationsPage() {
                             editable={editable && !saving}
                             onDraft={set}
                             onRevert={remove}
-                            onArrange={() => setMode("arrange")}
+                            onArrange={(form) => {
+                                setArrangeUi((u) =>
+                                    form === "group"
+                                        ? { ...u, newCategory: null, newGroup: u.newGroup ?? "" }
+                                        : {
+                                              ...u,
+                                              newGroup: null,
+                                              newCategory: u.newCategory ?? { name: "", groupId: "", amount: null },
+                                          },
+                                );
+                                setMode("arrange");
+                            }}
                         />
                     )}
                     <SaveBar
