@@ -38,6 +38,36 @@ def resolve_change[T](change: FieldChange[T], current: T | None) -> T | None:
             assert_never(change)
 
 
+NAME_MAX_LENGTH = 100
+EXPLANATION_MAX_LENGTH = 1000
+
+
+def parse_name(value: Any, name: str) -> str:
+    """Return a required name, such as the name of a category, without outer white space.
+
+    Raise ValueError if the value is not a string, is empty, or is longer than NAME_MAX_LENGTH.
+    """
+
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} is required")
+    text = value.strip()
+    if len(text) > NAME_MAX_LENGTH:
+        raise ValueError(f"{name} must be at most {NAME_MAX_LENGTH} characters")
+    return text
+
+
+def parse_explanation(value: Any, name: str = "explanation") -> str | None:
+    """Return an optional explanation without outer white space. None and an empty string give None.
+
+    Raise ValueError if the value is not a string, or is longer than EXPLANATION_MAX_LENGTH.
+    """
+
+    text = parse_optional_str(value, name)
+    if text is not None and len(text) > EXPLANATION_MAX_LENGTH:
+        raise ValueError(f"{name} must be at most {EXPLANATION_MAX_LENGTH} characters")
+    return text
+
+
 def parse_optional_str(value: Any, name: str) -> str | None:
     """Return the value without outer white space. None and an empty string give None.
 

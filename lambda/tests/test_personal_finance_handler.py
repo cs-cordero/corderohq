@@ -84,6 +84,34 @@ def _make_event(
     return event
 
 
+# Three movable groups and one system group, for the reorder checks.
+_GROUPS = [
+    {"groupId": "g1", "name": "Essentials", "order": 0, "system": False},
+    {"groupId": "g2", "name": "Wants", "order": 1, "system": False},
+    {"groupId": "g3", "name": "Savings", "order": 2, "system": False},
+    {"groupId": "g-sys", "name": "Unassigned", "order": 3, "system": True},
+]
+
+# Group g1 holds c1, c2, and the inactive c3. c4 is in g2.
+_CATEGORIES = [
+    {"categoryId": "c1", "name": "Rent", "groupId": "g1", "active": True},
+    {"categoryId": "c2", "name": "Power", "groupId": "g1", "active": True},
+    {"categoryId": "c3", "name": "Phone", "groupId": "g1", "active": False},
+    {"categoryId": "c4", "name": "Games", "groupId": "g2", "active": True},
+]
+
+
+class TestRequestBody:
+    @pytest.mark.parametrize("raw", ["{not json", "[1, 2]", "5"])
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    def test_a_body_that_is_not_a_json_object_gets_a_400(self, mock_cg: MagicMock, raw: str) -> None:
+        event = _make_event("POST", "/api/category-groups")
+        event["body"] = raw
+        result = handler(event, None)
+        assert result["statusCode"] == 400
+        mock_cg.create_category_group.assert_not_called()
+
+
 class TestGetCategories:
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_returns_categories(self, mock_ct: MagicMock) -> None:
@@ -96,6 +124,28 @@ class TestGetCategories:
 
 
 class TestPostCategory:
+    @pytest.mark.parametrize(
+        ("body", "message"),
+        [
+            ({"name": 123, "groupId": "g1"}, "name is required"),
+            ({"name": "  ", "groupId": "g1"}, "name is required"),
+            ({"name": "x" * 101, "groupId": "g1"}, "name must be at most 100 characters"),
+            ({"name": "Pets", "groupId": "g1", "initialTarget": True}, "initialTarget must be"),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    def test_rejects_a_bad_body(
+        self, mock_ct: MagicMock, mock_cg: MagicMock, mock_bt: MagicMock, body: dict[str, object], message: str
+    ) -> None:
+        mock_cg.get_category_group_by_id.return_value = {"groupId": "g1", "name": "Essentials"}
+        result = handler(_make_event("POST", "/api/categories", body=body), None)
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        mock_ct.create_category.assert_not_called()
+        mock_bt.set_single_budget_target.assert_not_called()
+
     @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
@@ -254,6 +304,13 @@ class TestPutCategory:
         result = handler(_make_event("PUT", "/api/categories/cat1", body={"name": "New"}), None)
         assert result["statusCode"] == 404
 
+    @pytest.mark.parametrize("name", [123, "", "   ", "x" * 101])
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    def test_rejects_a_bad_name(self, mock_ct: MagicMock, name: object) -> None:
+        result = handler(_make_event("PUT", "/api/categories/cat1", body={"name": name}), None)
+        assert result["statusCode"] == 400
+        mock_ct.update_category.assert_not_called()
+
 
 class TestCategoryGroupEndpoints:
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
@@ -274,13 +331,50 @@ class TestCategoryGroupEndpoints:
 
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
     def test_reorder_groups(self, mock_cg: MagicMock) -> None:
-        mock_cg.get_all_category_groups.return_value = []
+        mock_cg.get_all_category_groups.return_value = _GROUPS
         result = handler(
             _make_event("POST", "/api/category-groups/reorder", body={"order": ["g3", "g1", "g2"]}),
             None,
         )
         assert result["statusCode"] == 200
         mock_cg.reorder.assert_called_once_with(["g3", "g1", "g2"])
+
+    @pytest.mark.parametrize(
+        "order",
+        [
+            ["g3", "g1", "g2", "g-new"],  # an unknown id would create a group
+            ["g3", "g1"],  # a group is missing
+            ["g3", "g1", "g2", "g1"],  # a group comes twice
+            ["g3", "g1", "g2", "g-sys"],  # a system group is never in the list
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    def test_reorder_groups_rejects_a_bad_list(self, mock_cg: MagicMock, order: list[str]) -> None:
+        mock_cg.get_all_category_groups.return_value = _GROUPS
+        result = handler(_make_event("POST", "/api/category-groups/reorder", body={"order": order}), None)
+        assert result["statusCode"] == 400
+        mock_cg.reorder.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("body", "message"),
+        [
+            ({"name": 123}, "name is required"),
+            ({"name": "   "}, "name is required"),
+            ({"name": "x" * 101}, "name must be at most 100 characters"),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    def test_create_and_rename_group_reject_a_bad_name(
+        self, mock_cg: MagicMock, body: dict[str, object], message: str
+    ) -> None:
+        mock_cg.get_category_group_by_id.return_value = {"groupId": "g1", "name": "Essentials"}
+        created = handler(_make_event("POST", "/api/category-groups", body=body), None)
+        renamed = handler(_make_event("PUT", "/api/category-groups/g1", body=body), None)
+        for result in (created, renamed):
+            assert result["statusCode"] == 400
+            assert message in result["body"]
+        mock_cg.create_category_group.assert_not_called()
+        mock_cg.update_category_group.assert_not_called()
 
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
@@ -347,17 +441,38 @@ class TestCategoryGroupEndpoints:
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
     def test_reorder_categories(self, mock_cg: MagicMock, mock_ct: MagicMock) -> None:
         mock_cg.get_category_group_by_id.return_value = {"groupId": "g1", "name": "Essentials"}
-        mock_ct.get_all_categories.return_value = []
+        mock_ct.get_all_categories.return_value = _CATEGORIES
+        # c3 is inactive, and it must be in the list. c4 comes from another group and moves to g1.
+        order = ["c2", "c3", "c1", "c4"]
         result = handler(
-            _make_event(
-                "POST",
-                "/api/categories/reorder",
-                body={"groupId": "g1", "order": ["c2", "c1"]},
-            ),
+            _make_event("POST", "/api/categories/reorder", body={"groupId": "g1", "order": order}),
             None,
         )
         assert result["statusCode"] == 200
-        mock_ct.reorder_in_group.assert_called_once_with("g1", ["c2", "c1"])
+        mock_ct.reorder_in_group.assert_called_once_with("g1", order)
+
+    @pytest.mark.parametrize(
+        ("order", "message"),
+        [
+            (["c2", "c3", "c1", "c-new"], "unknown categoryId"),
+            (["c2", "c1"], "each category of the group"),
+            (["c2", "c3", "c1", "c1"], "must not repeat"),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    def test_reorder_categories_rejects_a_bad_list(
+        self, mock_cg: MagicMock, mock_ct: MagicMock, order: list[str], message: str
+    ) -> None:
+        mock_cg.get_category_group_by_id.return_value = {"groupId": "g1", "name": "Essentials"}
+        mock_ct.get_all_categories.return_value = _CATEGORIES
+        result = handler(
+            _make_event("POST", "/api/categories/reorder", body={"groupId": "g1", "order": order}),
+            None,
+        )
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        mock_ct.reorder_in_group.assert_not_called()
 
 
 class TestDeactivateCategory:
@@ -435,6 +550,26 @@ class TestDeactivateCategory:
         mock_ct.get_category_by_id.return_value = None
         result = handler(_make_event("POST", "/api/categories/nope/deactivate", body={}), None)
         assert result["statusCode"] == 404
+
+    @pytest.mark.parametrize(
+        ("body", "message"),
+        [
+            ({"confirm": "yes"}, "confirm must be true or false"),
+            ({"confirm": True, "explanation": 5}, "explanation must be a string"),
+            ({"confirm": True, "explanation": "x" * 1001}, "explanation must be at most 1000 characters"),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    def test_rejects_a_bad_body(
+        self, mock_ct: MagicMock, mock_bt: MagicMock, body: dict[str, object], message: str
+    ) -> None:
+        mock_ct.get_category_by_id.return_value = {"categoryId": "cat1", "name": "Groceries", "active": True}
+        result = handler(_make_event("POST", "/api/categories/cat1/deactivate", body=body), None)
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        mock_ct.deactivate.assert_not_called()
+        mock_bt.delete_single_budget_target.assert_not_called()
 
 
 _ADMIN_GROUP_FOR_HARD_DELETE = "budget-admin-test"
@@ -1431,6 +1566,18 @@ class TestGetAuditLog:
 
 
 class TestPostBudgetUpdate:
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_rejects_an_explanation_that_is_too_long(self, mock_bt: MagicMock, mock_audit: MagicMock) -> None:
+        body = {"targets": [{"categoryId": "cat1", "carriedAmount": 5, "explanation": "x" * 1001}]}
+
+        result = handler(_make_event("POST", f"/api/budget/{_FUTURE_MONTH}/update", body=body), None)
+
+        assert result["statusCode"] == 400
+        assert "explanation must be at most 1000 characters" in result["body"]
+        mock_bt.set_single_budget_target.assert_not_called()
+        mock_audit.write_entry.assert_not_called()
+
     @pytest.mark.parametrize("field", ["carriedAmount", "pinnedAmount"])
     @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
     @patch("corderohq.personal_finance_handler._BUDGET_TABLE")

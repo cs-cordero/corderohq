@@ -39,8 +39,8 @@ interface AllocateViewProps {
     editable: boolean;
     onDraft: (categoryId: string, draft: AllocDraft) => void;
     onRevert: (categoryId: string) => void;
-    /** Go to Arrange mode, to add the first group or category. */
-    onArrange: () => void;
+    /** Go to Arrange mode, with the form for a new group or a new category open. */
+    onArrange: (form: "group" | "category") => void;
 }
 
 /** Allocate mode: the KPIs and a table with a new amount for each category. */
@@ -61,10 +61,10 @@ export default function AllocateView({
                 text="Start with a few groups, like Fixed and Variable, then add categories to them."
                 actions={
                     <>
-                        <Button variant="primary" size="page" onClick={onArrange}>
+                        <Button variant="primary" size="page" onClick={() => onArrange("group")}>
                             New group
                         </Button>
-                        <Button size="page" onClick={onArrange}>
+                        <Button size="page" onClick={() => onArrange("category")}>
                             New category
                         </Button>
                     </>
@@ -79,6 +79,12 @@ export default function AllocateView({
     const buckets = groupCategories(rows, data.categories, data.groups);
     const previous = prevYearMonth(month);
     const spentBefore = new Map(data.previousSummary.categories.map((c) => [c.categoryId, c.actual]));
+    // For a locked month, the summary holds the name that each category had in that month.
+    const oldNames = new Map(
+        (data.summary?.categories ?? []).flatMap((c): [string, string][] =>
+            c.historicalName ? [[c.categoryId, c.historicalName]] : [],
+        ),
+    );
     const targetById = new Map(data.targets.map((t) => [t.categoryId, t]));
     const previousById = new Map(data.previousTargets.map((t) => [t.categoryId, t]));
 
@@ -141,6 +147,7 @@ export default function AllocateView({
                                         row={row}
                                         draft={drafts.get(row.categoryId)}
                                         spentBefore={spentBefore.get(row.categoryId)}
+                                        oldName={oldNames.get(row.categoryId)}
                                         marker={carryMarker(
                                             targetById.get(row.categoryId),
                                             previousById.get(row.categoryId),
@@ -189,6 +196,8 @@ interface CategoryRowsProps {
     row: AllocRow;
     draft: AllocDraft | undefined;
     spentBefore: number | undefined;
+    /** The name of the category in a locked month, when it has a new name now. */
+    oldName: string | undefined;
     marker: ReturnType<typeof carryMarker>;
     editable: boolean;
     onDraft: (categoryId: string, draft: AllocDraft) => void;
@@ -202,6 +211,7 @@ function CategoryRows({
     row,
     draft,
     spentBefore,
+    oldName,
     marker,
     editable,
     onDraft,
@@ -226,8 +236,9 @@ function CategoryRows({
         <>
             <tr className={cx(table.row, changed && table.selected, !row.active && table.muted)}>
                 <th scope="row">
-                    {name}
-                    {!row.active && <span className={styles.nameNote}> (deactivated)</span>}
+                    {oldName ?? name}
+                    {oldName && <span className={styles.renamed}>(renamed to: {name})</span>}
+                    {!oldName && !row.active && <span className={styles.nameNote}> (deactivated)</span>}
                 </th>
                 <td className={cx(table.num, spentBefore === undefined && table.muted)}>
                     {spentBefore === undefined ? "—" : <Money value={spentBefore} />}

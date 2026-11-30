@@ -1,0 +1,176 @@
+.arrange {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+}
+
+/* The text in place of the content while the data loads. */
+.loading {
+    margin: 0;
+    color: var(--muted);
+}
+
+.toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.toolbarButtons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* The "New category" and "New group" forms. */
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px;
+    border: 1px solid var(--accent);
+    background: var(--nav-bg);
+}
+
+.formRow {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-end;
+}
+
+.formTitle {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 400;
+}
+
+.formFields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 16px;
+}
+
+.wide {
+    flex: 1 1 220px;
+}
+
+.amount {
+    width: 160px;
+}
+
+.formButtons {
+    display: flex;
+    gap: 8px;
+}
+
+.help {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.group {
+    display: flex;
+    flex-direction: column;
+}
+
+.groupHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 0 0 10px;
+    border-bottom: 1px solid var(--line);
+}
+
+/* The lock of a system group takes the width of the move buttons, so the names line up. */
+.lock {
+    display: flex;
+    justify-content: center;
+    width: 80px;
+    color: var(--muted);
+}
+
+.groupName {
+    flex: 1 1 auto;
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 400;
+}
+
+.groupActions {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.systemNote {
+    margin: 0;
+    padding: 10px 0 10px 40px;
+    border-bottom: 1px solid var(--soft);
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px 8px 5px;
+    border-bottom: 1px solid var(--soft);
+}
+
+.row:nth-child(even of .row) {
+    background: var(--stripe);
+}
+
+.inactive .rowName > span:first-child {
+    color: var(--muted);
+}
+
+.rowName {
+    display: flex;
+    flex: 1 1 220px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.rowActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+/* An inline rename of a group or a category. */
+.rename {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.problem {
+    color: var(--warn);
+    font-size: var(--text-small);
+}
+
+.confirm {
+    padding: 8px 0 8px 40px;
+    border-bottom: 1px solid var(--soft);
+}
+
+.confirmNote {
+    display: block;
+    color: var(--muted);
+    font-size: var(--text-small);
+}

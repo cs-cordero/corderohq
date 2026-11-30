@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, TypeIs
 
-from corderohq.common import FieldChange, Keep, Remove, SetTo, parse_optional_str
+from corderohq.common import FieldChange, Keep, Remove, SetTo, parse_explanation
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,7 @@ def parse_replace_targets(payload: Mapping[str, Any]) -> list[ReplaceTarget]:
                     category_id=_parse_category_id(raw),
                     carried_amount=carried_amount,
                     pinned_amount=_parse_amount_change(raw, "pinnedAmount"),
-                    explanation=parse_optional_str(raw.get("explanation"), "explanation"),
+                    explanation=parse_explanation(raw.get("explanation")),
                 )
             )
         except ValueError as e:
@@ -76,7 +76,7 @@ def parse_update_targets(payload: Mapping[str, Any]) -> list[UpdateTarget]:
                     category_id=_parse_category_id(raw),
                     carried_amount=_parse_amount_change(raw, "carriedAmount"),
                     pinned_amount=_parse_amount_change(raw, "pinnedAmount"),
-                    explanation=parse_optional_str(raw.get("explanation"), "explanation"),
+                    explanation=parse_explanation(raw.get("explanation")),
                 )
             )
         except ValueError as e:

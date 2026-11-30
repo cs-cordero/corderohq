@@ -26,8 +26,17 @@
     width: 60px;
 }
 
-/* "(renamed to: …)" and "(deactivated)" after a category name. */
+/* "(deactivated)" after a category name. */
 .nameNote {
     color: var(--muted);
     font-size: var(--text-small);
+}
+
+/* "(renamed to: …)" on its own line under the old name of a category in a locked month. */
+.renamed {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: var(--label);
+    line-height: 1.3;
 }
