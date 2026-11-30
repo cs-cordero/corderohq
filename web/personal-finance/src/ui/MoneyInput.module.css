@@ -65,6 +65,11 @@
     color: inherit;
     font-size: inherit;
     text-align: right;
+}
+
+/* The box draws the focus ring, so the input itself has none. This selector wins over the general
+   `:focus-visible` rule of base.css, which loads after this file. */
+.input:focus-visible {
     outline: none;
 }
 

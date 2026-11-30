@@ -651,6 +651,30 @@ _FUTURE_MONTH = "2026-09"
 
 
 class TestPostBudgetReplace:
+    @pytest.mark.parametrize(
+        ("target", "message"),
+        [
+            ({"categoryId": "cat1", "carriedAmount": -1}, "carriedAmount must be an integer of 0 or more"),
+            (
+                {"categoryId": "cat1", "carriedAmount": 500, "pinnedAmount": -1},
+                "pinnedAmount must be an integer of 0 or more",
+            ),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_rejects_a_negative_amount(
+        self, mock_bt: MagicMock, mock_audit: MagicMock, target: dict[str, object], message: str
+    ) -> None:
+        body = {"targets": [{**target, "explanation": "Less"}]}
+
+        result = handler(_make_event("POST", f"/api/budget/{_EDITABLE_MONTH}/replace", body=body), None)
+
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        mock_bt.set_all_budget_targets.assert_not_called()
+        mock_audit.write_entry.assert_not_called()
+
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
     @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
@@ -1407,6 +1431,19 @@ class TestGetAuditLog:
 
 
 class TestPostBudgetUpdate:
+    @pytest.mark.parametrize("field", ["carriedAmount", "pinnedAmount"])
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_rejects_a_negative_amount(self, mock_bt: MagicMock, mock_audit: MagicMock, field: str) -> None:
+        body = {"targets": [{"categoryId": "cat1", field: -1, "explanation": "Less"}]}
+
+        result = handler(_make_event("POST", f"/api/budget/{_FUTURE_MONTH}/update", body=body), None)
+
+        assert result["statusCode"] == 400
+        assert f"{field} must be an integer of 0 or more" in result["body"]
+        mock_bt.set_single_budget_target.assert_not_called()
+        mock_audit.write_entry.assert_not_called()
+
     @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     @patch("corderohq.personal_finance_handler._BUDGET_TABLE")

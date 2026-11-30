@@ -846,9 +846,10 @@ The body does not need a category with no row and no transaction in the month. A
 user made after the month has no row there. An edit of an earlier month leaves it out, and the app
 then writes no row for it in that month.
 
-`carriedAmount` must be a number. `0` is valid, and it is a real target. A carried amount is never
-`null`. A `pinnedAmount` key sets the pinned amount (a number) or clears it (`null`). Without the
-key, the stored pinned amount stays.
+`carriedAmount` must be an integer of 0 or more. `0` is valid, and it is a real target. A carried
+amount is never `null`. A `pinnedAmount` key sets the pinned amount (an integer of 0 or more) or
+clears it (`null`). Without the key, the stored pinned amount stays. A negative amount, a fraction,
+or a bool gets a `400`, on `/replace` and on `/update`.
 
 Each difference makes one `CREATE` or `UPDATE` entry in the audit log, for one category.
 `/replace` never makes a `DELETE` entry. The body rule stops a client from removing a row by
@@ -1659,8 +1660,10 @@ The shared parts of the new pages:
   `MonthStateTag`, `LockedMonthBanner`, `SaveBar`, `LeaveDialog`, `Money`, and `CarryMarker` (the
   pin or arrow icon before an amount: "This month only" or "Changes here, carries forward").
 - `features/` holds the new pages, one folder for each page. A pure `*.logic.ts` file next to the
-  page holds its rules. `features/summary/` is the Summary page. `features/shared/groupCategories.ts`
-  puts category rows into their groups, in the order of the groups and of the categories.
+  page holds its rules. `features/summary/` is the Summary page. `features/allocations/` is the
+  Allocations page; its Arrange mode still shows the old `CategoriesPage`.
+  `features/shared/groupCategories.ts` puts category rows into their groups, in the order of the
+  groups and of the categories, and `features/shared/carryMarker.ts` holds the rule for the marker.
 - `hooks/` holds `useAsyncData` (the data of a page), `useDraftMap` (a draft for each changed row),
   `useSavedFlash` (the "Saved …" message), `useLeaveGuard` (the question before the user leaves a
   page with unsaved work), and `useMonthParam`.
@@ -1692,9 +1695,9 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-**The old pages.** The pages in `pages/` are the pages from before the new design: `BudgetPage`,
-`CategoriesPage`, `IncomePage`, `TransactionsPage`, `UploadPage`, `NetWorthEntryPage`,
-`AccountsPage`, `AuditLogPage`, and `AdminToolsPage`. The router wraps each one in
+**The old pages.** The pages in `pages/` are the pages from before the new design: `CategoriesPage`
+(the Arrange mode of Allocations), `IncomePage`, `TransactionsPage`, `UploadPage`,
+`NetWorthEntryPage`, `AccountsPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in
 `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
 only inside that block, so they cannot touch the new shell. An old page keeps its own light colours
 in the dark theme. Until Household and Record month exist, `/household` redirects to `/accounts`,
@@ -1703,7 +1706,7 @@ and `/net-worth/record` redirects to `/net-worth`.
 `IncomePage` shows the recurring incomes of a month in groups by income source, the one-time
 incomes, and the income sources. Each change of a recurring income applies "From this month on"
 (`SET`) or "This month only" (`SET_PIN`). In a dense month, the page sends each recurring income
-again in the `/replace` body. The budget page shows the shared `LeftToAssign` line at the top.
+again in the `/replace` body.
 
 `types.ts` holds the response types. `parsers.ts` checks each response at run time before the
 page uses it, so a new field in a response needs a change in both files.

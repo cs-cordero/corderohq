@@ -6,8 +6,9 @@ import typeStyles from "../../styles/type.module.css";
 import type { SummaryCategory } from "../../types";
 import { cx } from "../../ui/cx";
 import ProgressBar from "../../ui/ProgressBar";
+import { carryMarker } from "../shared/carryMarker";
 import { groupCategories } from "../shared/groupCategories";
-import { carryMarker, sumRows, type Totals } from "./summary.logic";
+import { sumRows, type Totals } from "./summary.logic";
 import type { SummaryData } from "./SummaryPage";
 import styles from "./SummaryPage.module.css";
 

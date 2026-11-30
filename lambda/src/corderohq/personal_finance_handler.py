@@ -798,8 +798,8 @@ def _post_budget_replace(event: dict[str, Any], year_month: str, user: dict[str,
     month. Else a 409 lists the missing categories. A new or changed carried amount writes one CREATE or UPDATE audit
     entry. A set or removed pinned amount writes one PIN or UNPIN entry.
 
-    Each target is `{categoryId, carriedAmount, pinnedAmount?, explanation?}`. `carriedAmount` is a number. A
-    `pinnedAmount` key sets the pinned amount (a number) or clears it (null). A target without the key keeps the stored
+    Each target is `{categoryId, carriedAmount, pinnedAmount?, explanation?}`. Each amount is an integer of 0 or
+    more. A `pinnedAmount` key sets the pinned amount or clears it (null). A target without the key keeps the stored
     pinned amount. A target that changes a stored value needs an explanation, and its audit entries use it. A target
     with no stored row is a change. A target that changes nothing needs no explanation.
     """

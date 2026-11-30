@@ -94,8 +94,9 @@
     background: var(--stripe);
 }
 
-/* A row in the edit state, or a selected row. */
-.selected {
+/* A row in the edit state, or a selected row. The second selector wins over the stripe of an even row. */
+.selected,
+.table .row.selected {
     background: var(--tint);
 }
 
