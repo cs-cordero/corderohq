@@ -1,11 +1,11 @@
 import { Navigate, useSearchParams, type RouteObject } from "react-router";
 import { IS_DEV } from "../dev";
 import AllocationsPage from "../features/allocations/AllocationsPage";
+import IncomePage from "../features/income/IncomePage";
 import SummaryPage from "../features/summary/SummaryPage";
 import AccountsPage from "../pages/AccountsPage";
 import AdminToolsPage from "../pages/AdminToolsPage";
 import AuditLogPage from "../pages/AuditLogPage";
-import IncomePage from "../pages/IncomePage";
 import NetWorthEntryPage from "../pages/NetWorthEntryPage";
 import TransactionsPage from "../pages/TransactionsPage";
 import UploadPage from "../pages/UploadPage";
@@ -37,14 +37,7 @@ export const ROUTES: RouteObject[] = [
         children: [
             { index: true, element: <SummaryPage /> },
             { path: "allocations", element: <AllocationsPage /> },
-            {
-                path: "income",
-                element: (
-                    <LegacyPage adminOverride>
-                        <IncomePage />
-                    </LegacyPage>
-                ),
-            },
+            { path: "income", element: <IncomePage /> },
             {
                 path: "transactions",
                 element: (

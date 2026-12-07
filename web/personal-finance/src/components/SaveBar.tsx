@@ -8,6 +8,8 @@ import styles from "./SaveBar.module.css";
 interface SaveBarProps {
     /** The number of pending changes. */
     count: number;
+    /** True while an edit is open with no change yet. The bar then shows "Editing". */
+    editing?: boolean;
     /** One status line, such as "2 rows need an explanation", or the error of the last save. */
     status?: ReactNode;
     statusTone?: "normal" | "error";
@@ -27,6 +29,7 @@ interface SaveBarProps {
 /** The dark bar at the bottom of a page with pending changes: the count, Discard, and Save. */
 export default function SaveBar({
     count,
+    editing = false,
     status,
     statusTone = "normal",
     saveLabel = "Save changes",
@@ -38,15 +41,15 @@ export default function SaveBar({
     onDismissSaved,
     className,
 }: SaveBarProps) {
-    if (count === 0 && !savedMessage) return null;
+    if (count === 0 && !editing && !savedMessage) return null;
 
     return (
         <section aria-label="Save changes" className={cx(styles.bar, className)}>
-            {count > 0 ? (
+            {count > 0 || editing ? (
                 <>
                     <div className={styles.summary} role="status">
                         <span className={styles.count}>
-                            {count} {count === 1 ? "change" : "changes"} unsaved
+                            {count > 0 ? `${count} ${count === 1 ? "change" : "changes"} unsaved` : "Editing"}
                         </span>
                         {status && (
                             <span className={cx(styles.status, statusTone === "error" && styles.error)}>

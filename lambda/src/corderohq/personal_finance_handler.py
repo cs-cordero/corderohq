@@ -1147,6 +1147,10 @@ def _post_income_sources_reorder(event: dict[str, Any]) -> dict[str, Any]:
     order = body.get("order")
     if not isinstance(order, list) or not all(isinstance(i, str) for i in order):
         return _response(400, "'order' must be a list of incomeSourceId strings")
+    # A write with an unknown id would create an item, so the list must name each income source, active or not, once.
+    known = {s["incomeSourceId"] for s in _INCOME_SOURCE_TABLE.get_all_income_sources()}
+    if len(set(order)) != len(order) or set(order) != known:
+        return _response(400, "'order' must hold each income source once")
     _INCOME_SOURCE_TABLE.reorder(order)
     return _json_response(200, json.dumps(_INCOME_SOURCE_TABLE.get_all_income_sources(), default=_json_default))
 
@@ -1163,8 +1167,14 @@ def _deactivate_income_source(
     """
 
     body = _parse_json_body(event) or {}
-    confirm = bool(body.get("confirm", False))
-    explanation = (body.get("explanation") or "").strip()
+    confirm = body.get("confirm", False)
+    if not isinstance(confirm, bool):
+        return _response(400, "confirm must be true or false")
+    try:
+        # No explanation is an empty string. The check below then refuses it when incomes end.
+        explanation = parse_explanation(body.get("explanation")) or ""
+    except ValueError as e:
+        return _response(400, str(e))
 
     if _INCOME_SOURCE_TABLE.get_income_source_by_id(income_source_id) is None:
         return _response(404, "Income source not found")
@@ -1717,7 +1727,10 @@ def _post_one_time(event: dict[str, Any], year_month: str, user: dict[str, str],
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-    explanation = (body.get("explanation") or "").strip()
+    try:
+        explanation = parse_explanation(body.get("explanation"))
+    except ValueError as e:
+        return _response(400, str(e))
     if not explanation:
         return _response(400, "explanation is required")
     try:

@@ -1,0 +1,232 @@
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+}
+
+/* The text in place of the content while the data loads. */
+.loading {
+    margin: 0;
+    color: var(--muted);
+}
+
+/* A note after a save, such as the later months that stop a change. */
+.note {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--warn);
+    background: var(--warn-bg);
+    font-size: var(--text-small);
+}
+
+/* The "New income source" and the one-time income forms. */
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px;
+    border: 1px solid var(--accent);
+    background: var(--nav-bg);
+}
+
+.formTitle {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 400;
+}
+
+.formFields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 16px;
+}
+
+.wide {
+    flex: 1 1 220px;
+}
+
+.amount {
+    width: 160px;
+}
+
+.formButtons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.problem {
+    margin: 0;
+    color: var(--warn);
+    font-size: var(--text-small);
+}
+
+.problems {
+    margin: 0;
+    padding-left: 20px;
+    color: var(--warn);
+    font-size: var(--text-small);
+}
+
+/* One income source. */
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* More space between two sources, and before the one-time incomes, than the 32px between the other parts of the page. */
+.card + .card,
+.card + .oneTime {
+    margin-top: 24px;
+}
+
+.cardHeader,
+.sectionHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 0 0 10px;
+    border-bottom: 1px solid var(--ink);
+}
+
+.cardName {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 400;
+}
+
+.owners {
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.cardNet {
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.cardActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+/* The "Edit source" panel. */
+.sourcePanel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    background: var(--soft);
+}
+
+.cardNote {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.incomes {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+/* One recurring income. */
+.income {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+}
+
+.editing {
+    border-color: var(--accent);
+}
+
+/* An income with a pending change. */
+.pending {
+    background: var(--tint);
+}
+
+.incomeHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.incomeLabel {
+    font-weight: 600;
+}
+
+.frequency {
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.incomeActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.breakdown {
+    max-width: 560px;
+}
+
+.deduction {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.netLine {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    align-items: center;
+    font-size: var(--text-small);
+}
+
+.editFooter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 16px;
+}
+
+.scope {
+    flex: 0 1 420px;
+}
+
+.why {
+    flex: 1 1 260px;
+}
+
+.oneTime {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.oneTimeTable {
+    min-width: 720px;
+}
+
+.rowActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
