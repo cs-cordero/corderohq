@@ -146,29 +146,6 @@
         color: #94a3b8;
     }
 
-    /* The Income page: one card for each payment, and the payment form. */
-    .payment-card {
-        border: 1px solid #e2e8f0;
-        border-radius: 6px;
-        padding: 0.75rem 1rem;
-        margin-bottom: 1rem;
-    }
-
-    .payment-card h3 {
-        margin: 0 0 0.5rem;
-    }
-
-    .payment-breakdown {
-        max-width: 32rem;
-    }
-
-    .payment-editor {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-        align-items: flex-start;
-    }
-
     .section-separator td {
         background: #e5e7eb;
         font-weight: 600;
@@ -536,21 +513,6 @@
     .explanation-input {
         width: 100%;
         resize: vertical;
-    }
-
-    .explanation-inline {
-        width: 16rem;
-        padding: 0.25rem 0.5rem;
-        border: 1px solid #d1d5db;
-        border-radius: 4px;
-        font-size: 0.85rem;
-        font-family: inherit;
-    }
-
-    .edit-actions {
-        display: flex;
-        gap: 0.25rem;
-        align-items: center;
     }
 
     /* Buttons */

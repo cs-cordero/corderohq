@@ -224,6 +224,11 @@ class TestParseRecurringIncomeEntrys:
         with pytest.raises(ValueError, match=r"recurring\[0\]: explanation must be a string"):
             parse_recurring_income_entries({"recurring": [entry]})
 
+    def test_explanation_is_at_most_1000_characters(self) -> None:
+        entry = {"action": "CLEAR", "plannedIncomeId": "REC#a", "explanation": "x" * 1001}
+        with pytest.raises(ValueError, match=r"recurring\[0\]: explanation must be at most 1000 characters"):
+            parse_recurring_income_entries({"recurring": [entry]})
+
     @pytest.mark.parametrize(
         ("entry", "message"),
         [
@@ -539,8 +544,42 @@ class TestIncomeSourceRoutes:
         )
         tables["audit"].write_entry.assert_not_called()
 
+    def test_reorder_lists_each_source_once(self, tables: dict[str, MagicMock]) -> None:
+        tables["source"].get_all_income_sources.return_value = [_source("s1"), _source("s2", active=False)]
+        result = handler(_event("POST", "/api/income-sources/reorder", {"order": ["s2", "s1"]}), None)
+        assert result["statusCode"] == 200
+        tables["source"].reorder.assert_called_once_with(["s2", "s1"])
+
+    @pytest.mark.parametrize(
+        "order",
+        [
+            ["s2", "s1", "s-new"],  # an unknown id would create a source
+            ["s1"],  # a source is missing
+            ["s1", "s2", "s1"],  # a source comes twice
+        ],
+    )
+    def test_reorder_rejects_a_bad_list(self, tables: dict[str, MagicMock], order: list[str]) -> None:
+        tables["source"].get_all_income_sources.return_value = [_source("s1"), _source("s2", active=False)]
+        result = handler(_event("POST", "/api/income-sources/reorder", {"order": order}), None)
+        assert result["statusCode"] == 400
+        tables["source"].reorder.assert_not_called()
+
 
 class TestDeactivateIncomeSource:
+    @pytest.mark.parametrize(
+        ("body", "message"),
+        [
+            ({"confirm": "yes"}, "confirm must be true or false"),
+            ({"explanation": 5}, "explanation must be a string"),
+            ({"explanation": "x" * 1001}, "explanation must be at most 1000 characters"),
+        ],
+    )
+    def test_rejects_a_bad_body(self, tables: dict[str, MagicMock], body: dict[str, Any], message: str) -> None:
+        result = handler(_event("POST", "/api/income-sources/s1/deactivate", body), None)
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        tables["source"].set_active.assert_not_called()
+
     def test_a_source_with_no_recurring_income_needs_no_explanation(self, tables: dict[str, MagicMock]) -> None:
         tables["source"].set_active.return_value = _source("s1", active=False)
         result = handler(_event("POST", "/api/income-sources/s1/deactivate", {}), None)
@@ -790,6 +829,21 @@ _RSU_BODY: dict[str, Any] = {
 
 
 class TestOneTimeIncomes:
+    @pytest.mark.parametrize(
+        ("explanation", "message"),
+        [
+            (5, "explanation must be a string"),
+            ("x" * 1001, "explanation must be at most 1000 characters"),
+            ("   ", "explanation is required"),
+        ],
+    )
+    def test_rejects_a_bad_explanation(self, tables: dict[str, MagicMock], explanation: object, message: str) -> None:
+        body = {**_RSU_BODY, "explanation": explanation}
+        result = handler(_event("POST", f"/api/income/{_FUTURE}/one-time", body), None)
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        tables["plan"].create_one_time_income.assert_not_called()
+
     def test_create_in_a_future_month(self, tables: dict[str, MagicMock]) -> None:
         tables["plan"].create_one_time_income.return_value = _one_time_item(_FUTURE, "ONE#x", 10_000)
         result = handler(_event("POST", f"/api/income/{_FUTURE}/one-time", {**_RSU_BODY, "explanation": "vest"}), None)

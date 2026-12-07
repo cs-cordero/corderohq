@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Any, assert_never
 
 from corderohq.accounts import validate_owners
-from corderohq.common import Keep, SetTo, parse_optional_str
+from corderohq.common import Keep, SetTo, parse_explanation, parse_optional_str
 from corderohq.util import YEAR_MONTH_PATTERN
 
 # The prefixes of the sort key of the PlannedIncome table.
@@ -350,7 +350,7 @@ def parse_recurring_income_entries(payload: Mapping[str, Any]) -> list[Recurring
     for index, raw in enumerate(raw_entries):
         try:
             change = _parse_recurring_income_change(raw)
-            explanation = parse_optional_str(raw.get("explanation"), "explanation")
+            explanation = parse_explanation(raw.get("explanation"))
             entries.append(RecurringIncomeEntry(change=change, explanation=explanation))
         except ValueError as e:
             raise ValueError(f"recurring[{index}]: {e}") from None

@@ -363,7 +363,9 @@ JSON object gets a `400` on every route. A name of a category or a group must be
 100 characters after the outer white space is removed, and a duplicate name gets a `400`. An
 explanation is at most 1,000 characters. A reorder of the groups must list each group that is not
 a system group, once. A reorder of the categories of a group must list each category of the group,
-active or not, once, and only known categories. A bad list gets a `400` and changes nothing.
+active or not, once, and only known categories. A reorder of the income sources must list each
+income source, active or not, once. A bad list gets a `400` and changes nothing. A deactivation of
+a category or an income source refuses a `confirm` that is not a bool.
 
 ```
 +--------+------------------------------------------+------------------------------------+
@@ -1702,17 +1704,21 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-**The old pages.** The pages in `pages/` are the pages from before the new design: `IncomePage`,
-`TransactionsPage`, `UploadPage`, `NetWorthEntryPage`, `AccountsPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in
-`app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
+**The old pages.** The pages in `pages/` are the pages from before the new design:
+`TransactionsPage`, `UploadPage`, `NetWorthEntryPage`, `AccountsPage`, `AuditLogPage`, and
+`AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
 only inside that block, so they cannot touch the new shell. An old page keeps its own light colours
 in the dark theme. Until Household and Record month exist, `/household` redirects to `/accounts`,
 and `/net-worth/record` redirects to `/net-worth`.
 
-`IncomePage` shows the recurring incomes of a month in groups by income source, the one-time
-incomes, and the income sources. Each change of a recurring income applies "From this month on"
-(`SET`) or "This month only" (`SET_PIN`). In a dense month, the page sends each recurring income
-again in the `/replace` body.
+`features/income/` is the Income page. It shows a card for each income source, with the recurring
+incomes of the month, and the one-time incomes of the month. A change of a recurring income is a
+pending change in the save bar. It applies "From this month on" (`SET`) or "This month only"
+(`SET_PIN`). In a dense month, the save sends each recurring income again in the `/replace` body.
+The income sources and the one-time incomes save at once. A source whose incomes have pending
+changes cannot be deactivated until the user saves or discards them. `income.logic.ts` holds the
+rules. `components/OwnerTiles` and `components/DeductionRows` are the owner tiles and the deduction
+rows of its forms, and `features/shared/ownersText.ts` makes the owners text, such as "Joint".
 
 `types.ts` holds the response types. `parsers.ts` checks each response at run time before the
 page uses it, so a new field in a response needs a change in both files.
