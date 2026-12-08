@@ -261,57 +261,36 @@ each budget change that you make with it. To make a user an admin, see **Bootstr
 
 ## Scripts
 
-### Migrate the data to the budget income feature
+The scripts are in `lambda/scripts/`. Run them from the `lambda/` folder, with your AWS
+credentials for the account.
 
-Run this one time on each stage, right after the budget income code is deployed to that stage. Run
-it on dev first. Without `--apply`, it only prints what it would change:
+### Reset the dev data
 
-```bash
-cd lambda
-uv run python scripts/migrate_budget_income.py --stage dev
-uv run python scripts/migrate_budget_income.py --stage dev --apply --to-credit-card <accountId>
-```
-
-It does three things:
-
-1. It moves each mortgage and each other liability from the `other` class to `debt`.
-   `--to-credit-card` changes an `other_liability` account to a credit card. Repeat the flag for
-   each card. Get the account IDs from the Accounts page or the DynamoDB console.
-2. It moves the net worth history of those accounts from `other` to `debt`.
-3. It renames the amounts of each budget target: `amount` to `carriedAmount`, and `onlyAmount` to
-   `pinnedAmount`. An empty amount becomes `$0`.
-
-The budget pages fail until step 3 runs, so run the script right after the deploy. The script does
-not change the audit log. Delete the old entries of `BudgetAuditLog-{stage}` by hand, because they
-use the old names.
-
-### Dry run
-
-See what Claude says about a receipt, and store nothing:
+Empty every dev table of the personal finance app, and fill it with a sample household:
 
 ```bash
 cd lambda
-uv run python scripts/dry_run.py /path/to/receipt.jpg --api-key sk-ant-...
+uv run python scripts/reset_dev.py --confirm
 ```
 
-It prints what Claude would return: the eligibility, the amounts, the provider, the dates, and the
-reason. Use it to test a change to the prompt, or to check a receipt before you send it. Add
-`--model` to use a different model.
+The household is made up: Anakin and Padme, and their twins Luke and Leia. It has two jobs and a
+small freelance income, about 17 budget categories, two full past months and this month up to today
+of transactions, 13 accounts, and 6 recorded months of net worth. All months are relative to the
+day of the run, so run the script again to move the data to a new month. It writes only to the
+`-dev` tables. Without `--confirm`, it changes nothing.
 
-### Bulk upload
+### Remove the future budget rows of a simulation
 
-Send a folder of receipts through the whole Lambda pipeline. This helps when you move your old
-receipts in for the first time:
+A simulated future date in dev writes real Budget rows for each month up to that date. Remove the
+rows of the months after the real current month:
 
 ```bash
 cd lambda
-uv run python scripts/bulk_upload.py /path/to/receipts/ \
-    --bucket <bucket-name> \
-    --sender you@example.com
+uv run python scripts/wipe_future_budget_rows.py --stage dev
 ```
 
-The script puts each file in a MIME email, uploads that email to S3, and then calls the Lambda and
-waits for it.
+Add `--dry-run` to see the rows first. Use it on dev only: in prod, a future month holds real
+values that you saved, and the script deletes them too.
 
 ## Usual tasks
 
