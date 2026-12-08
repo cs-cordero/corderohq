@@ -97,8 +97,8 @@
     It also deletes every Budget row and every Transaction that points at the category, in all
     year-months, including the locked ones. It breaks the historical fidelity of Spec 2 for that
     category on purpose. That is its point. Therefore:
-    - Only an admin can do it. It stays out of the normal categories UI, and only an explicit admin
-      tools page reaches it.
+    - Only an admin can do it. It stays out of the normal categories UI, and only the Admin page
+      reaches it.
     - It needs a typed confirmation, such as the category name, and an explanation that the app
       records.
     - It is the only category operation that the audit log records, because no one can undo it.
@@ -113,9 +113,10 @@
     budget editor, the app sorts the categories first by the order of their group, and then by
     their position in that group. Each group shows as a section, with the group name in a header
     row above its categories.
-25. I want to change the order of the groups, and the order of the categories in a group, by drag
-    and drop on the Categories page. I also want to drag a category from one group to another. The
-    app must keep the order and the moves between sessions.
+25. I want to change the order of the groups, and the order of the categories in a group, with up
+    and down buttons in the Arrange mode of Allocations. I also want to move a category from one
+    group to another, with a group select. The app must keep the order and the moves between
+    sessions.
 26. I want to make a new group at any time. Each group name must be unique, and case does not
     count. The app puts a new group at the end of the order. I can then move it.
 27. I can rename a group at any time. The new name shows everywhere the app draws the group name.
@@ -299,8 +300,9 @@
     can be in the same upload or in a transaction that I committed before. I confirm or reject each
     match.
 56. The review screen marks a row that I committed before, such as from an earlier CSV with dates
-    that overlap. The app does not commit that row unless I select it. A retry of a commit must
-    not make a second copy of a row.
+    that overlap. The app shows that row as already imported, and never commits it. If it is a real
+    new purchase, I add it by hand on Transactions. A retry of a commit must not make a second copy
+    of a row.
 57. The CSV import must send the minimum data to the LLM:
     - To map the columns, it sends the header row and a type for each column, such as date,
       number, or text. The code finds the types locally. It sends no real values.

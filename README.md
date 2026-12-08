@@ -17,12 +17,14 @@ document to PDF/A and adds a line to a CSV ledger.
 
 A finance app for the family. It has two features today: a monthly budget, and a net worth record.
 
-- **Categories** — Make and change budget categories. The app keeps a full audit history.
-- **Monthly targets** — Set a target for each category. The app carries each target forward.
-- **Transactions** — Upload a CSV export from a bank or a credit card. Claude maps the columns
-  and gives a category to each line.
 - **Summary** — Compare the budget with the actual amounts, one month at a time.
-- **Accounts and net worth** — Record a balance for each account. See the total over time.
+- **Allocations** — Give each category an amount, and arrange the groups and the categories. The
+  app carries each amount forward, and keeps a full audit history.
+- **Income** — Plan the recurring and the one-time income of each month.
+- **Transactions** — Add and change transactions. Import CSV reads an export from a bank or a
+  credit card. Claude maps the columns and suggests a category for each line.
+- **Net Worth** — See the total over time, and record the balance of each account for a month.
+- **Accounts and Household** — Keep the accounts and debts, and the people who own them.
 
 This app has two stages, `dev` and `prod`. The dev app is at `dev.finance.corderohq.com`.
 

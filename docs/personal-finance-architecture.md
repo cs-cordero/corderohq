@@ -440,8 +440,8 @@ real date, as YYYY-MM-DD, and two rows of one commit must not have the same fing
 |        |                                          | audit entry. Body requires         |
 |        |                                          | confirm=true, confirmName matching |
 |        |                                          | the current category name, and     |
-|        |                                          | explanation. Hidden from the       |
-|        |                                          | normal categories page. See        |
+|        |                                          | explanation. Only the Admin page   |
+|        |                                          | offers it, not Allocations. See    |
 |        |                                          | **Hard delete semantics**.         |
 +--------+------------------------------------------+------------------------------------+
 | GET    | /api/budget/{YYYY-MM}                    | Get targets for a month. For dense |
@@ -685,7 +685,7 @@ The hard delete, `DELETE /api/categories/{id}`, uses the same group claim. It do
 `override` flag, because only an admin may do it in any case. See **Hard delete semantics**.
 
 **Admin Operating Model**, below, covers how an admin works day to day: how to make the first
-admin, the toggle in the frontend, what each action does, and the admin tools page.
+admin, the override button in the frontend, what each action does, and the Admin page.
 
 ### Audit scope
 
@@ -1247,7 +1247,7 @@ leftToAssign(M) = plannedNetIncome(M) − totals.budgeted(M)
 
 `totals.budgeted` comes from the summary, so the two numbers use the same category membership.
 `GET /api/summary` returns `income: {plannedNetIncome, leftToAssign}`. `GET /api/budget/{YYYY-MM}`
-does not return it. The budget page fetches `GET /api/income/{YYYY-MM}`, and calculates the value
+does not return it. The Allocations page fetches `GET /api/income/{YYYY-MM}`, and calculates the value
 live from the form while the user types. The value never blocks a save, and no transaction changes
 it. The frontend shows it in a different colour when it is not `$0`.
 
@@ -1304,9 +1304,9 @@ historical record. Do not use it for "I no longer want to budget this". Deactiva
 Only an admin can do this. The handler checks the `budget-admin-{stage}` claim on each call. There
 is no `override` flag. The admin group alone gives the right.
 
-The frontend does not show the hard delete on the normal `CategoriesPage`. It sits behind a
-separate admin tools route. The app draws that route only when the JWT carries the
-`budget-admin-{stage}` claim.
+The Arrange mode of Allocations does not offer the hard delete. Only the Admin page does. The
+sidebar shows the Admin item only when the JWT carries the `budget-admin-{stage}` claim, and the
+Admin page shows "Admin only" to any other user.
 
 ### Pre-flight (dry run)
 
@@ -1326,7 +1326,7 @@ nothing:
 }
 ```
 
-The admin tools page makes the admin read this preview first. Only then does it permit the call
+The Admin page makes the admin read this preview first. Only then does it permit the call
 that destroys the data.
 
 ### Destructive call
@@ -1387,8 +1387,8 @@ and then hard delete a category that is empty. The present design makes that ste
 ## Admin Operating Model
 
 This section covers the whole experience of work as an admin. It shows how a person becomes an
-admin, how an admin turns admin mode on in the frontend, what each kind of change looks like in
-that mode, and what the admin tools page holds. For the API rules on the `override` flag and the
+admin, how an admin turns the override on in the frontend, what each kind of change looks like
+with it, and what the Admin page holds. For the API rules on the `override` flag and the
 JWT claim, see **Editability and the Admin Override > Admin override**, above.
 
 ### Bootstrap
@@ -1411,8 +1411,7 @@ the correct tool for it.
 ### Session model
 
 The app shows a **Use admin override** button **only when the JWT carries `budget-admin-{stage}`**.
-The button is in the "Locked month" banner of each page. Until a page has its banner, an old page
-shows the button as a text button above its content. The override has two states: Off, which is
+The button is in the "Locked month" banner of each page. The override has two states: Off, which is
 the default, and On. The pressed button says "Override on".
 
 - **It starts Off** on each page load, in each new tab, and after each sign-in. The state belongs
@@ -1901,7 +1900,7 @@ The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`
   category should never have existed". It deletes every Budget row and every Transaction in all
   year-months, including the locked ones. It writes a `CATEGORY_HARD_DELETE` audit entry, and it
   breaks Spec 2 for that category on purpose. It needs the `budget-admin-{stage}` group claim and a
-  typed name, and it sits behind the admin tools route. The normal categories page cannot reach it.
+  typed name, and only the Admin page offers it. Allocations cannot reach it.
 - **The server computes editability** — The app works out the lock state and the grace state from
   ET, on each request that changes data. A client can therefore never make the backend write to a
   locked month. The `budget-admin-{stage}` group claim is the only way to get an override, and the
