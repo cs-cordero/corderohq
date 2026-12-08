@@ -570,7 +570,10 @@ Gateway, and the Lambda never sees the request.
 The net worth record has its own routes: `/api/profiles/...`,
 `/api/accounts/...`, and `/api/net-worth/...`. See `handler()` in `personal_finance_handler.py`.
 The name of a person must be free in the household, with no regard to case, and has 1 to 100
-characters. A birth month must be a real month, from `1900-01` to the current month.
+characters. A birth month must be a real month, from `1900-01` to the current month. An account
+name has 1 to 100 characters. Account notes lose their outer spaces, blank notes are removed, and
+notes have at most 1,000 characters. The payoff month of loan terms must be a real month. The
+account reorder must list each account once, active and inactive, and nothing else.
 
 A change to a transaction uses `POST`, and not `PUT` or `DELETE`. A CloudFront cache policy can
 remove the body from the other two methods.
@@ -1716,7 +1719,7 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 between Summary, Allocations, and Income keep the month.
 
 **The old pages.** The pages in `pages/` are the pages from before the new design:
-`NetWorthEntryPage`, `AccountsPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
+`NetWorthEntryPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
 only inside that block, so they cannot touch the new shell. An old page keeps its own light colours
 in the dark theme. Until Record month exists, `/net-worth/record` redirects to `/net-worth`.
 
@@ -1725,6 +1728,14 @@ income sources, and the accounts of the person. Inactive accounts and deactivate
 because the server refuses the delete of a person who owns anything. The adds, the edits, and the
 removes collect in a draft, and the save bar saves them. `household.logic.ts` makes the save steps:
 the deletes, then the changes, then the new people.
+
+`features/accounts/` is the Accounts page. It shows two tables, Assets and Liabilities, with an edit
+panel under the row in edit. Each change goes into a draft: a field edit, a new account, a
+deactivation, a reactivation, or a move. `accounts.logic.ts` compares the draft with the server
+list and makes the save steps: the creates, the updates, the deactivations and reactivations, then
+one reorder request with every account. A create is two requests, because the create route takes
+no cash flow role and no last four. The page puts the new id into the draft after the first
+request, so a second Save never creates the account again.
 
 `features/income/` is the Income page. It shows a card for each income source, with the recurring
 incomes of the month, and the one-time incomes of the month. A change of a recurring income is a

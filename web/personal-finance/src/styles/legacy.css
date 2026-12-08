@@ -156,88 +156,6 @@
         padding: 0.4rem 0.75rem;
     }
 
-    /* Forms */
-    /* Section header with an inline action button (e.g. "+ Add account"). */
-    .section-heading {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        flex-wrap: wrap;
-    }
-
-    .section-heading h1,
-    .section-heading h2 {
-        margin: 0;
-    }
-
-    /* Labeled, toggle-able create/edit form (accounts, people). */
-    .account-form {
-        background: #fff;
-        padding: 1.25rem;
-        border: 1px solid #e2e8f0;
-        border-radius: 8px;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-        margin: 1rem 0 1.5rem;
-        max-width: 640px;
-    }
-
-    .account-form h2 {
-        margin-top: 0;
-    }
-
-    .form-field {
-        display: flex;
-        flex-direction: column;
-        gap: 0.3rem;
-        margin-bottom: 0.9rem;
-    }
-
-    .form-field > label {
-        font-weight: 600;
-        font-size: 0.85rem;
-        color: #334155;
-    }
-
-    .form-field .checkbox-label {
-        flex-direction: row;
-        align-items: center;
-        gap: 0.4rem;
-        font-weight: 400;
-        color: inherit;
-    }
-
-    .owners-checkboxes {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.9rem;
-    }
-
-    .owners-checkboxes label {
-        display: flex;
-        align-items: center;
-        gap: 0.35rem;
-        font-weight: 400;
-    }
-
-    .loan-terms-fields {
-        display: flex;
-        gap: 0.75rem;
-        flex-wrap: wrap;
-    }
-
-    /* Each loan-term input stacks a small caption above it. */
-    .loan-term-field {
-        display: flex;
-        flex-direction: column;
-        gap: 0.2rem;
-    }
-
-    .loan-term-field > label {
-        font-weight: 500;
-        font-size: 0.78rem;
-        color: #64748b;
-    }
-
     /* Cross-browser month + year picker (two selects). */
     .month-year-input {
         display: inline-flex;
@@ -459,18 +377,6 @@
         pointer-events: none;
     }
 
-    .form-actions {
-        display: flex;
-        gap: 0.5rem;
-        margin-top: 0.5rem;
-    }
-
-    /* A derived/immutable value shown in a form where an input would otherwise be. */
-    .readonly-field {
-        padding: 0.2rem 0;
-        color: #1e293b;
-    }
-
     input[type="text"],
     input[type="date"],
     input[type="month"],
@@ -550,15 +456,6 @@
 
     .small-btn:hover {
         background: #f1f5f9;
-    }
-
-    .delete-btn {
-        color: #dc2626;
-        border-color: #fca5a5;
-    }
-
-    .delete-btn:hover {
-        background: #fef2f2;
     }
 
     .actions {
@@ -749,29 +646,6 @@
         color: #92400e;
         border: 1px solid #fcd34d;
         margin-left: 0.5rem;
-    }
-
-    .drag-handle {
-        cursor: grab;
-        background: none;
-        border: none;
-        color: #94a3b8;
-        font-size: 1rem;
-        padding: 0.25rem 0.5rem;
-    }
-
-    .drag-handle:active {
-        cursor: grabbing;
-    }
-
-    .drag-handle-cell {
-        width: 2rem;
-        text-align: center;
-    }
-
-    .inactive-categories {
-        margin-top: 2rem;
-        color: #64748b;
     }
 
     .badge-category_hard_delete {

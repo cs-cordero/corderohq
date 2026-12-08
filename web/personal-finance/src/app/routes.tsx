@@ -1,12 +1,12 @@
 import { Navigate, useSearchParams, type RouteObject } from "react-router";
 import { IS_DEV } from "../dev";
+import AccountsPage from "../features/accounts/AccountsPage";
 import AllocationsPage from "../features/allocations/AllocationsPage";
 import ImportPage from "../features/import/ImportPage";
 import HouseholdPage from "../features/household/HouseholdPage";
 import IncomePage from "../features/income/IncomePage";
 import SummaryPage from "../features/summary/SummaryPage";
 import TransactionsPage from "../features/transactions/TransactionsPage";
-import AccountsPage from "../pages/AccountsPage";
 import AdminToolsPage from "../pages/AdminToolsPage";
 import AuditLogPage from "../pages/AuditLogPage";
 import NetWorthEntryPage from "../pages/NetWorthEntryPage";
@@ -51,14 +51,7 @@ export const ROUTES: RouteObject[] = [
             },
             // CP11 makes the Record month page.
             { path: "net-worth/record", element: <Navigate to="/net-worth" replace /> },
-            {
-                path: "accounts",
-                element: (
-                    <LegacyPage>
-                        <AccountsPage />
-                    </LegacyPage>
-                ),
-            },
+            { path: "accounts", element: <AccountsPage /> },
             { path: "household", element: <HouseholdPage /> },
             {
                 path: "audit-log",

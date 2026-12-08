@@ -405,10 +405,10 @@ export const CASH_FLOW_ROLES = ["SPENDING", "HOLDING", "EXTERNAL", "NON_CASH"] a
 export type CashFlowRole = (typeof CASH_FLOW_ROLES)[number];
 
 export const CASH_FLOW_ROLE_LABELS: Record<CashFlowRole, string> = {
-    SPENDING: "Spending (checking, credit card)",
-    HOLDING: "Holding (savings, brokerage, retirement, 529)",
-    EXTERNAL: "External (mortgage, loan)",
-    NON_CASH: "Non-cash (house, car)",
+    SPENDING: "Spending",
+    HOLDING: "Holding",
+    EXTERNAL: "External",
+    NON_CASH: "Non-Cash",
 };
 
 // The same defaults as get_cash_flow_role() in lambda/src/corderohq/aws/dynamodb/account.py.
@@ -561,9 +561,9 @@ export const ACCOUNT_TYPE_LABELS: Record<string, string> = {
 
 export const ASSET_CLASS_LABELS: Record<string, string> = {
     cash: "Cash",
-    us_equity_large_cap: "US Equity Large Cap",
-    us_equity_small_cap: "US Equity Small Cap",
-    intl_equity: "International Equity",
+    us_equity_large_cap: "US Large Cap",
+    us_equity_small_cap: "US Small Cap",
+    intl_equity: "International",
     bonds: "Bonds",
     fixed_income: "Fixed Income",
     real_estate: "Real Estate",

@@ -2562,12 +2562,21 @@ def _reactivate_account(account_id: str) -> dict[str, Any]:
 
 
 def _post_accounts_reorder(event: dict[str, Any]) -> dict[str, Any]:
+    """Set the order of the accounts. The body is `{order: [accountId, ...]}`.
+
+    The list must name each account once, active and inactive, and nothing else. A write for an unknown id would make
+    a new item, so a bad list gets a 400 and changes nothing.
+    """
+
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
     order = body.get("order")
     if not isinstance(order, list) or not all(isinstance(a, str) for a in order):
         return _response(400, "'order' must be a list of accountId strings")
+    known = [str(a["accountId"]) for a in _ACCOUNT_TABLE.get_all_accounts()]
+    if len(order) != len(set(order)) or set(order) != set(known):
+        return _response(400, "'order' must list each account once, active and inactive")
     _ACCOUNT_TABLE.reorder(order)
     return _json_response(200, json.dumps(_ACCOUNT_TABLE.get_all_accounts(), default=_json_default))
 

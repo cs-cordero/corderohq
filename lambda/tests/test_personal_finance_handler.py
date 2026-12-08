@@ -2623,10 +2623,18 @@ class TestAccountLifecycle:
 
     @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
     def test_reorder(self, mock_at: MagicMock) -> None:
-        mock_at.get_all_accounts.return_value = []
+        mock_at.get_all_accounts.return_value = [{"accountId": "a1"}, {"accountId": "a2"}]
         result = handler(_make_event("POST", "/api/accounts/reorder", body={"order": ["a2", "a1"]}), None)
         assert result["statusCode"] == 200
         mock_at.reorder.assert_called_once_with(["a2", "a1"])
+
+    @pytest.mark.parametrize("order", [["a1"], ["a1", "a2", "a3"], ["a1", "a2", "a2"], ["a1", "zz"], []])
+    @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
+    def test_reorder_must_list_each_account_once(self, mock_at: MagicMock, order: list[str]) -> None:
+        mock_at.get_all_accounts.return_value = [{"accountId": "a1"}, {"accountId": "a2", "active": False}]
+        result = handler(_make_event("POST", "/api/accounts/reorder", body={"order": order}), None)
+        assert result["statusCode"] == 400
+        mock_at.reorder.assert_not_called()
 
     def test_reorder_bad_body_returns_400(self) -> None:
         result = handler(_make_event("POST", "/api/accounts/reorder", body={"order": "nope"}), None)
