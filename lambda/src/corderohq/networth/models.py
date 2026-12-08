@@ -13,9 +13,18 @@ HOUSEHOLD_PK = "HOUSEHOLD"
 PROFILE_SETTINGS_SK = "SETTINGS"
 
 
-def validate_birth_year_month(value: Any) -> str:
-    """Return `value` if it is a YYYY-MM string, else raise ValueError."""
+# The first birth month that the app accepts.
+BIRTH_YEAR_MONTH_MIN = "1900-01"
 
-    if not isinstance(value, str) or not YEAR_MONTH_PATTERN.match(value):
-        raise ValueError("birthYearMonth must be a YYYY-MM string")
+
+def validate_birth_year_month(value: Any) -> str:
+    """Return `value` if it is a real month, as YYYY-MM, from BIRTH_YEAR_MONTH_MIN on. Else raise ValueError."""
+
+    if (
+        not isinstance(value, str)
+        or not YEAR_MONTH_PATTERN.match(value)
+        or not 1 <= int(value[5:7]) <= 12
+        or value < BIRTH_YEAR_MONTH_MIN
+    ):
+        raise ValueError(f"birthYearMonth must be a real month, as YYYY-MM, from {BIRTH_YEAR_MONTH_MIN} on")
     return value
