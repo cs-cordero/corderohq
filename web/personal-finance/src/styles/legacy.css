@@ -157,14 +157,6 @@
     }
 
     /* Forms */
-    .add-form {
-        display: flex;
-        gap: 0.5rem;
-        align-items: center;
-        margin-bottom: 1rem;
-        flex-wrap: wrap;
-    }
-
     /* Section header with an inline action button (e.g. "+ Add account"). */
     .section-heading {
         display: flex;
@@ -477,10 +469,6 @@
     .readonly-field {
         padding: 0.2rem 0;
         color: #1e293b;
-    }
-
-    .add-form.inline {
-        margin-bottom: 1.5rem;
     }
 
     input[type="text"],
@@ -846,17 +834,6 @@
         font-weight: 600;
     }
 
-    /* Transaction budget treatment badges. A BUDGET_IMPACTING row shows no badge. */
-    .badge-budget-treatment-OFF_BUDGET {
-        background: #f3e8ff;
-        color: #6b21a8;
-    }
-
-    .badge-budget-treatment-SKIP {
-        background: #f1f5f9;
-        color: #475569;
-    }
-
     .row-has-issue {
         background: #fff7ed;
     }
@@ -1029,19 +1006,6 @@
         opacity: 0.5;
     }
 
-    /* Table filters */
-    .table-filters {
-        display: flex;
-        gap: 0.5rem;
-        align-items: center;
-        margin-bottom: 1rem;
-        flex-wrap: wrap;
-    }
-
-    .table-filters input[type="text"] {
-        width: 14rem;
-    }
-
     /* Sortable columns */
     .sortable {
         cursor: pointer;
@@ -1051,16 +1015,6 @@
 
     .sortable:hover {
         color: #1a1a2e;
-    }
-
-    /* Checkbox column */
-    .checkbox-col {
-        width: 2rem;
-        text-align: center;
-    }
-
-    .checkbox-col input[type="checkbox"] {
-        cursor: pointer;
     }
 
     /* Selected row highlight */

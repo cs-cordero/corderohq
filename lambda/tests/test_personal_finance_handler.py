@@ -1,7 +1,8 @@
 import json
 import os
+from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import ClassVar
+from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -35,6 +36,20 @@ from corderohq.personal_finance_handler import handler
 _FROZEN_NOW = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
 
 _EDITABLE_MONTH = "2026-06"
+
+
+@pytest.fixture(autouse=True)
+def _known_categories() -> Iterator[MagicMock]:
+    """Make each category id known and active, so that the transaction routes pass their category check.
+
+    A test that patches `_CATEGORY_TABLE` itself gets its own mock instead.
+    """
+
+    with patch("corderohq.personal_finance_handler._CATEGORY_TABLE") as mock_ct:
+        mock_ct.get_category_by_id.side_effect = lambda category_id: {"categoryId": category_id, "active": True}
+        yield mock_ct
+
+
 _LOCKED_MONTH = "2026-03"
 
 
@@ -1348,6 +1363,33 @@ class TestPostTransaction:
         )
         assert result["statusCode"] == 400
 
+    @pytest.mark.parametrize(
+        ("category", "message"),
+        [
+            (None, "categoryId 'cat1' does not exist"),
+            ({"categoryId": "cat1", "active": False}, "categoryId 'cat1' is deactivated"),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_rejects_an_unknown_or_inactive_category(
+        self, mock_tt: MagicMock, _known_categories: MagicMock, category: dict[str, Any] | None, message: str
+    ) -> None:
+        _known_categories.get_category_by_id.side_effect = None
+        _known_categories.get_category_by_id.return_value = category
+        body = {"transactionDate": "2026-06-15", "description": "Coffee", "amount": 5, "categoryId": "cat1"}
+        result = handler(_make_event("POST", "/api/transactions", body=body), None)
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        mock_tt.create_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_rejects_a_description_that_is_too_long(self, mock_tt: MagicMock) -> None:
+        body = {"transactionDate": "2026-06-15", "description": "x" * 501, "amount": 5, "categoryId": "cat1"}
+        result = handler(_make_event("POST", "/api/transactions", body=body), None)
+        assert result["statusCode"] == 400
+        assert "description must be at most 500 characters" in result["body"]
+        mock_tt.create_transaction.assert_not_called()
+
 
 class TestUpdateTransaction:
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
@@ -1395,6 +1437,42 @@ class TestUpdateTransaction:
             None,
         )
         assert result["statusCode"] == 400
+
+    @pytest.mark.parametrize(
+        "keys",
+        [
+            {"yearMonth": 202606, "sortId": "s"},
+            {"yearMonth": _EDITABLE_MONTH, "sortId": 5},
+            {"yearMonth": "June", "sortId": "s"},
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_returns_400_for_bad_keys(self, mock_tt: MagicMock, keys: dict[str, Any]) -> None:
+        result = handler(_make_event("POST", "/api/transactions/update", body={**keys, "description": "X"}), None)
+        assert result["statusCode"] == 400
+        mock_tt.get_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_keeps_a_stored_inactive_category_but_refuses_a_new_one(
+        self, mock_tt: MagicMock, _known_categories: MagicMock
+    ) -> None:
+        _known_categories.get_category_by_id.side_effect = lambda category_id: {
+            "categoryId": category_id,
+            "active": False,
+        }
+        mock_tt.get_transaction.return_value = {
+            "yearMonth": _EDITABLE_MONTH,
+            "sortId": "s",
+            "budgetTreatment": "BUDGET_IMPACTING",
+            "categoryId": "old",
+        }
+        mock_tt.update_transaction.return_value = {}
+        keep = {"yearMonth": _EDITABLE_MONTH, "sortId": "s", "budgetTreatment": "BUDGET_IMPACTING", "categoryId": "old"}
+        change = {**keep, "categoryId": "other"}
+        assert handler(_make_event("POST", "/api/transactions/update", body=keep), None)["statusCode"] == 200
+        result = handler(_make_event("POST", "/api/transactions/update", body=change), None)
+        assert result["statusCode"] == 400
+        assert "categoryId 'other' is deactivated" in result["body"]
 
 
 class TestUpdateTransactionDate:
@@ -1514,6 +1592,21 @@ class TestDeleteTransactions:
     def test_returns_400_when_items_empty(self) -> None:
         result = handler(_make_event("POST", "/api/transactions/delete", body={"items": []}), None)
         assert result["statusCode"] == 400
+
+    @pytest.mark.parametrize(
+        "item",
+        [
+            "2026-06#abc",
+            {"yearMonth": 202606, "sortId": "s"},
+            {"yearMonth": "June", "sortId": "s"},
+            {"yearMonth": _EDITABLE_MONTH},
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_returns_400_for_a_bad_item(self, mock_tt: MagicMock, item: object) -> None:
+        result = handler(_make_event("POST", "/api/transactions/delete", body={"items": [item]}), None)
+        assert result["statusCode"] == 400
+        mock_tt.batch_delete_transaction.assert_not_called()
 
 
 class TestGetSummary:

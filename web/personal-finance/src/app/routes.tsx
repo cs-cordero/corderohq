@@ -3,11 +3,11 @@ import { IS_DEV } from "../dev";
 import AllocationsPage from "../features/allocations/AllocationsPage";
 import IncomePage from "../features/income/IncomePage";
 import SummaryPage from "../features/summary/SummaryPage";
+import TransactionsPage from "../features/transactions/TransactionsPage";
 import AccountsPage from "../pages/AccountsPage";
 import AdminToolsPage from "../pages/AdminToolsPage";
 import AuditLogPage from "../pages/AuditLogPage";
 import NetWorthEntryPage from "../pages/NetWorthEntryPage";
-import TransactionsPage from "../pages/TransactionsPage";
 import UploadPage from "../pages/UploadPage";
 import AppShell from "./AppShell";
 import CallbackPage from "./CallbackPage";
@@ -38,14 +38,7 @@ export const ROUTES: RouteObject[] = [
             { index: true, element: <SummaryPage /> },
             { path: "allocations", element: <AllocationsPage /> },
             { path: "income", element: <IncomePage /> },
-            {
-                path: "transactions",
-                element: (
-                    <LegacyPage adminOverride links={[{ label: "Import CSV", to: "/transactions/import" }]}>
-                        <TransactionsPage />
-                    </LegacyPage>
-                ),
-            },
+            { path: "transactions", element: <TransactionsPage /> },
             {
                 path: "transactions/import",
                 element: (

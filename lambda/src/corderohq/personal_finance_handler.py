@@ -1884,6 +1884,23 @@ def _get_transactions(event: dict[str, Any]) -> dict[str, Any]:
     return _json_response(200, json.dumps(transactions, default=_json_default))
 
 
+def _check_category(category_id: str | None, stored_category_id: str | None = None) -> dict[str, Any] | None:
+    """Return a 400 response if `category_id` is set and names no category, or an inactive one. Else return None.
+
+    A transaction can keep its stored category after that category is deactivated, so `stored_category_id` may be
+    inactive. A new or a changed category must be active.
+    """
+
+    if category_id is None:
+        return None
+    category = _CATEGORY_TABLE.get_category_by_id(category_id)
+    if category is None:
+        return _response(400, f"categoryId '{category_id}' does not exist")
+    if not category.get("active", True) and category_id != stored_category_id:
+        return _response(400, f"categoryId '{category_id}' is deactivated")
+    return None
+
+
 def _check_account_exists(account_id: str | None) -> dict[str, Any] | None:
     """Return a 400 response if `account_id` is set and names no account. Else return None."""
 
@@ -1904,7 +1921,7 @@ def _post_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
         new = parse_create_transaction_args(body, year_month=year_month)
     except ValueError as e:
         return _response(400, str(e))
-    err = _check_account_exists(new.account_id)
+    err = _check_account_exists(new.account_id) or _check_category(new.classification.category_id)
     if err:
         return err
 
@@ -2223,8 +2240,10 @@ def _put_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
 
     year_month = body.get("yearMonth", "")
     sort_id = body.get("sortId", "")
-    if not year_month or not sort_id:
+    if not isinstance(year_month, str) or not isinstance(sort_id, str) or not year_month or not sort_id:
         return _response(400, "yearMonth and sortId are required")
+    if not YEAR_MONTH_PATTERN.match(year_month):
+        return _response(400, "Invalid month format, expected YYYY-MM")
 
     override_active, err = _resolve_override(event, body)
     if err:
@@ -2243,6 +2262,13 @@ def _put_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
     match args.account_id:
         case SetTo(value=account_id):
             err = _check_account_exists(account_id)
+            if err:
+                return err
+        case Keep() | Remove():
+            pass
+    match args.category_id:
+        case SetTo(value=category_id):
+            err = _check_category(category_id, existing.get("categoryId"))
             if err:
                 return err
         case Keep() | Remove():
@@ -2274,8 +2300,13 @@ def _delete_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
         return _response(400, "'items' array is required")
 
     for item in items:
-        if not item.get("yearMonth") or not item.get("sortId"):
+        if not isinstance(item, dict):
+            return _response(400, "Each item must be an object with yearMonth and sortId")
+        year_month, sort_id = item.get("yearMonth"), item.get("sortId")
+        if not isinstance(year_month, str) or not isinstance(sort_id, str) or not sort_id:
             return _response(400, "Each item must have yearMonth and sortId")
+        if not YEAR_MONTH_PATTERN.match(year_month):
+            return _response(400, "Invalid month format, expected YYYY-MM")
 
     override_active, err = _resolve_override(event, body)
     if err:
