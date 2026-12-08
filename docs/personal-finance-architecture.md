@@ -1751,7 +1751,7 @@ December of the year before, or with the first month of the year when that Decem
 The chart axis uses steps of 1, 2, 2.5, 5, or 10 times a power of ten, and does not have to include
 zero. A month with no record is not in the chart or the table.
 
-`features/record/` is the Record month page, at `/net-worth/record?month=`. It shows each class of
+`features/record-month/` is the Record month page, at `/net-worth/record?month=`. It shows each class of
 each account in the month view, with the carried value of an earlier month. A stored value shows in
 its input. An empty input shows the carried value in grey, and Save sends that value. This also
 applies to an input that the user empties. One save sends each class of each account: the typed

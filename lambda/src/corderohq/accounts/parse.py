@@ -365,7 +365,7 @@ def validate_loan_terms(loan_terms: Any, amortizing: bool) -> dict[str, Any] | N
         raise ValueError("loanTerms.monthlyPayment must be non-negative")
 
     payoff = loan_terms["payoffYearMonth"]
-    if not isinstance(payoff, str) or not YEAR_MONTH_PATTERN.match(payoff) or not 1 <= int(payoff[5:7]) <= 12:
+    if not isinstance(payoff, str) or not YEAR_MONTH_PATTERN.match(payoff):
         raise ValueError("loanTerms.payoffYearMonth must be a real month, as YYYY-MM")
 
     return {

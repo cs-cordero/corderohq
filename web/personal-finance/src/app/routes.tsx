@@ -7,7 +7,7 @@ import ImportPage from "../features/import/ImportPage";
 import HouseholdPage from "../features/household/HouseholdPage";
 import IncomePage from "../features/income/IncomePage";
 import NetWorthPage from "../features/networth/NetWorthPage";
-import RecordMonthPage from "../features/record/RecordMonthPage";
+import RecordMonthPage from "../features/record-month/RecordMonthPage";
 import SummaryPage from "../features/summary/SummaryPage";
 import AuditLogPage from "../features/audit-log/AuditLogPage";
 import TransactionsPage from "../features/transactions/TransactionsPage";

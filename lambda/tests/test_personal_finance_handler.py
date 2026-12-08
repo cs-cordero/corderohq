@@ -1658,6 +1658,26 @@ class TestGetSummary:
         assert result["statusCode"] == 400
 
 
+class TestMonthThatDoesNotExist:
+    """Each route with a month refuses a month such as 2026-13. The shared YEAR_MONTH_PATTERN holds the rule."""
+
+    @pytest.mark.parametrize(
+        ("method", "path", "query", "body"),
+        [
+            ("GET", "/api/budget/2026-13", None, None),
+            ("POST", "/api/budget/2026-00/update", None, {"targets": []}),
+            ("GET", "/api/summary", {"month": "2026-13"}, None),
+            ("GET", "/api/transactions", {"month": "2026-13"}, None),
+            ("GET", "/api/income/2026-13", None, None),
+        ],
+    )
+    def test_returns_400(
+        self, method: str, path: str, query: dict[str, str] | None, body: dict[str, object] | None
+    ) -> None:
+        result = handler(_make_event(method, path, query=query, body=body), None)
+        assert result["statusCode"] == 400
+
+
 class TestGetAuditLog:
     @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
     def test_returns_audit_entries(self, mock_audit: MagicMock) -> None:

@@ -2595,7 +2595,7 @@ def _post_accounts_reorder(event: dict[str, Any]) -> dict[str, Any]:
 def _reject_future_or_malformed_month(year_month: str, now: datetime) -> dict[str, Any] | None:
     """Return a 400 response if `year_month` is not a real month as YYYY-MM, or is in the future. Else return None."""
 
-    if not YEAR_MONTH_PATTERN.match(year_month) or not 1 <= int(year_month[5:7]) <= 12:
+    if not YEAR_MONTH_PATTERN.match(year_month):
         return _response(400, "Invalid month format, expected YYYY-MM")
     if year_month > _year_month_of(now):
         return _response(400, "Cannot record a net-worth snapshot for a future month")

@@ -9,19 +9,31 @@
     justify-content: center;
     gap: 8px;
     padding: 4px 16px;
-    background: repeating-linear-gradient(-45deg, #fbbf24, #fbbf24 20px, #1a1a2e 20px, #1a1a2e 40px);
+    background: repeating-linear-gradient(
+        -45deg,
+        var(--dev-yellow),
+        var(--dev-yellow) 20px,
+        var(--dev-dark) 20px,
+        var(--dev-dark) 40px
+    );
     box-shadow: 0 2px 4px rgb(0 0 0 / 30%);
 }
 
 /* A simulated date switches the stripes to red, so that no one forgets that the clock is not real. */
 .simulating {
-    background: repeating-linear-gradient(-45deg, #f43f5e, #f43f5e 20px, #1a1a2e 20px, #1a1a2e 40px);
+    background: repeating-linear-gradient(
+        -45deg,
+        var(--dev-red),
+        var(--dev-red) 20px,
+        var(--dev-dark) 20px,
+        var(--dev-dark) 40px
+    );
 }
 
 .badge {
     padding: 2px 12px;
-    background: #fbbf24;
-    color: #1a1a2e;
+    background: var(--dev-yellow);
+    color: var(--dev-dark);
     font-size: 13px;
     font-weight: 800;
     letter-spacing: 0.15em;
@@ -34,8 +46,8 @@
     align-items: center;
     gap: 8px;
     padding: 4px 10px;
-    background: #1a1a2e;
-    color: #fbbf24;
+    background: var(--dev-dark);
+    color: var(--dev-yellow);
     font-size: 13px;
 }
 
@@ -44,11 +56,11 @@
 }
 
 .active {
-    color: #fde047;
+    color: var(--dev-active);
     font-weight: 700;
 }
 
 .problem {
-    color: #fda4af;
+    color: var(--dev-problem);
     font-weight: 600;
 }
