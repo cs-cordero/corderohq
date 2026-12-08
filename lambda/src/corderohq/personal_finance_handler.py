@@ -86,6 +86,7 @@ from corderohq.budget.transaction_args import (
 )
 from corderohq.budget.treatment import BudgetTreatment, Classification, parse_classification
 from corderohq.common import Keep, Remove, SetTo, parse_explanation, parse_name, resolve_change
+from corderohq.networth.models import validate_birth_year_month
 from corderohq.networth.snapshots import build_history, build_month_view, compute_prefill
 from corderohq.util import YEAR_MONTH_PATTERN, get_env_var
 
@@ -311,13 +312,13 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         elif path == "/api/profiles" and method == "GET":
             return _get_profiles()
         elif path == "/api/profiles" and method == "POST":
-            return _post_profile(event)
+            return _post_profile(event, now)
         elif path.startswith("/api/profiles/") and path.endswith("/delete") and method == "POST":
             profile_id = path.split("/")[-2]
             return _delete_profile(profile_id)
         elif path.startswith("/api/profiles/") and method == "PUT":
             profile_id = path.split("/")[-1]
-            return _put_profile(event, profile_id)
+            return _put_profile(event, profile_id, now)
 
         # Accounts (net worth)
         elif path == "/api/accounts" and method == "GET":
@@ -2373,39 +2374,65 @@ def _get_profiles() -> dict[str, Any]:
     return _json_response(200, json.dumps(_PROFILE_TABLE.list_profiles(), default=_json_default))
 
 
-def _post_profile(event: dict[str, Any]) -> dict[str, Any]:
+def _parse_birth_year_month(value: Any, now: datetime) -> str:
+    """Return a birth month, as YYYY-MM. Raise ValueError if it is not a real month, or it is after this month."""
+
+    birth_year_month = validate_birth_year_month(value)
+    if birth_year_month > _year_month_of(now):
+        raise ValueError("birthYearMonth must not be after the current month")
+    return birth_year_month
+
+
+def _check_person_name_free(name: str, person_id: str | None = None) -> dict[str, Any] | None:
+    """Return a 400 response if another person has `name`, with no regard to case. Else return None."""
+
+    for person in _PROFILE_TABLE.list_profiles():
+        same = str(person.get("name", "")).strip().casefold() == name.casefold()
+        if same and person["personId"] != person_id:
+            return _response(400, f"Someone in the household already has the name '{name}'")
+    return None
+
+
+def _post_profile(event: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Create a person. The body is `{name, birthYearMonth}`. The name must be free in the household."""
+
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
 
-    name = body.get("name", "")
-    if not name:
-        return _response(400, "name is required")
-    birth_year_month = body.get("birthYearMonth", "")
-    if not birth_year_month:
-        return _response(400, "birthYearMonth is required")
-
     try:
-        item = _PROFILE_TABLE.create_profile(name, birth_year_month)
+        name = parse_name(body.get("name"), "name")
+        birth_year_month = _parse_birth_year_month(body.get("birthYearMonth"), now)
     except ValueError as e:
         return _response(400, str(e))
+    err = _check_person_name_free(name)
+    if err:
+        return err
+
+    item = _PROFILE_TABLE.create_profile(name, birth_year_month)
     return _json_response(201, json.dumps(item, default=_json_default))
 
 
-def _put_profile(event: dict[str, Any], profile_id: str) -> dict[str, Any]:
+def _put_profile(event: dict[str, Any], profile_id: str, now: datetime) -> dict[str, Any]:
+    """Change the name or the birth month of a person. The body is `{name?, birthYearMonth?}`."""
+
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-
-    name = body.get("name")
-    birth_year_month = body.get("birthYearMonth")
-    if name is None and birth_year_month is None:
+    if "name" not in body and "birthYearMonth" not in body:
         return _response(400, "name and/or birthYearMonth is required")
 
     try:
-        item = _PROFILE_TABLE.update_profile(profile_id, name=name, birth_year_month=birth_year_month)
+        name = parse_name(body["name"], "name") if "name" in body else None
+        birth_year_month = _parse_birth_year_month(body["birthYearMonth"], now) if "birthYearMonth" in body else None
     except ValueError as e:
         return _response(400, str(e))
+    if name is not None:
+        err = _check_person_name_free(name, profile_id)
+        if err:
+            return err
+
+    item = _PROFILE_TABLE.update_profile(profile_id, name=name, birth_year_month=birth_year_month)
     if item is None:
         return _response(404, "Profile not found")
     return _json_response(200, json.dumps(item, default=_json_default))

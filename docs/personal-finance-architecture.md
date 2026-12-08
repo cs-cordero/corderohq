@@ -569,6 +569,8 @@ Gateway, and the Lambda never sees the request.
 
 The net worth record has its own routes: `/api/profiles/...`,
 `/api/accounts/...`, and `/api/net-worth/...`. See `handler()` in `personal_finance_handler.py`.
+The name of a person must be free in the household, with no regard to case, and has 1 to 100
+characters. A birth month must be a real month, from `1900-01` to the current month.
 
 A change to a transaction uses `POST`, and not `PUT` or `DELETE`. A CloudFront cache policy can
 remove the body from the other two methods.
@@ -1716,8 +1718,13 @@ between Summary, Allocations, and Income keep the month.
 **The old pages.** The pages in `pages/` are the pages from before the new design:
 `NetWorthEntryPage`, `AccountsPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
 only inside that block, so they cannot touch the new shell. An old page keeps its own light colours
-in the dark theme. Until Household and Record month exist, `/household` redirects to `/accounts`,
-and `/net-worth/record` redirects to `/net-worth`.
+in the dark theme. Until Record month exists, `/net-worth/record` redirects to `/net-worth`.
+
+`features/household/` is the Household page. It lists each person, with the birth month, the
+income sources, and the accounts of the person. Inactive accounts and deactivated sources count,
+because the server refuses the delete of a person who owns anything. The adds, the edits, and the
+removes collect in a draft, and the save bar saves them. `household.logic.ts` makes the save steps:
+the deletes, then the changes, then the new people.
 
 `features/income/` is the Income page. It shows a card for each income source, with the recurring
 incomes of the month, and the one-time incomes of the month. A change of a recurring income is a

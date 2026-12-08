@@ -2,6 +2,7 @@ import { Navigate, useSearchParams, type RouteObject } from "react-router";
 import { IS_DEV } from "../dev";
 import AllocationsPage from "../features/allocations/AllocationsPage";
 import ImportPage from "../features/import/ImportPage";
+import HouseholdPage from "../features/household/HouseholdPage";
 import IncomePage from "../features/income/IncomePage";
 import SummaryPage from "../features/summary/SummaryPage";
 import TransactionsPage from "../features/transactions/TransactionsPage";
@@ -58,8 +59,7 @@ export const ROUTES: RouteObject[] = [
                     </LegacyPage>
                 ),
             },
-            // CP9 makes the Household page. Until then the people editor is on the Accounts page.
-            { path: "household", element: <Navigate to="/accounts" replace /> },
+            { path: "household", element: <HouseholdPage /> },
             {
                 path: "audit-log",
                 element: (

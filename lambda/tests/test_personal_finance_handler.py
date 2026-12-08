@@ -2220,14 +2220,40 @@ class TestPostPerson:
         result = handler(_make_event("POST", "/api/profiles", body={"name": "Jordan"}), None)
         assert result["statusCode"] == 400
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"name": "Jordan", "birthYearMonth": "bad"},
+            {"name": "Jordan", "birthYearMonth": "1985-13"},
+            {"name": "Jordan", "birthYearMonth": "2026-07"},
+            {"name": 5, "birthYearMonth": "1985-07"},
+            {"name": "   ", "birthYearMonth": "1985-07"},
+            {"name": "x" * 101, "birthYearMonth": "1985-07"},
+        ],
+    )
     @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
-    def test_invalid_birth_month_returns_400(self, mock_pt: MagicMock) -> None:
-        mock_pt.create_profile.side_effect = ValueError("birthYearMonth must be a YYYY-MM string")
+    def test_bad_values_return_400(self, mock_pt: MagicMock, body: dict[str, object]) -> None:
+        mock_pt.list_profiles.return_value = []
+        result = handler(_make_event("POST", "/api/profiles", body=body), None)
+        assert result["statusCode"] == 400
+        mock_pt.create_profile.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
+    def test_the_current_month_is_a_valid_birth_month(self, mock_pt: MagicMock) -> None:
+        mock_pt.list_profiles.return_value = []
+        mock_pt.create_profile.return_value = {"personId": "p1", "name": "Baby", "birthYearMonth": "2026-06"}
+        result = handler(_make_event("POST", "/api/profiles", body={"name": "Baby", "birthYearMonth": "2026-06"}), None)
+        assert result["statusCode"] == 201
+
+    @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
+    def test_a_name_that_exists_returns_400(self, mock_pt: MagicMock) -> None:
+        mock_pt.list_profiles.return_value = [{"personId": "p1", "name": "Jordan", "birthYearMonth": "1985-07"}]
         result = handler(
-            _make_event("POST", "/api/profiles", body={"name": "Jordan", "birthYearMonth": "bad"}),
-            None,
+            _make_event("POST", "/api/profiles", body={"name": " jordan ", "birthYearMonth": "1990-01"}), None
         )
         assert result["statusCode"] == 400
+        assert "already has" in result["body"]
+        mock_pt.create_profile.assert_not_called()
 
 
 class TestPutPerson:
@@ -2241,6 +2267,29 @@ class TestPutPerson:
     def test_requires_a_field(self) -> None:
         result = handler(_make_event("PUT", "/api/profiles/p1", body={}), None)
         assert result["statusCode"] == 400
+
+    @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
+    def test_a_name_of_another_person_returns_400_but_the_own_name_passes(self, mock_pt: MagicMock) -> None:
+        mock_pt.list_profiles.return_value = [
+            {"personId": "p1", "name": "You", "birthYearMonth": "1985-07"},
+            {"personId": "p2", "name": "Spouse", "birthYearMonth": "1986-02"},
+        ]
+        mock_pt.update_profile.return_value = {"personId": "p1", "name": "YOU", "birthYearMonth": "1985-07"}
+        taken = handler(_make_event("PUT", "/api/profiles/p1", body={"name": "spouse"}), None)
+        assert taken["statusCode"] == 400
+        mock_pt.update_profile.assert_not_called()
+        own = handler(_make_event("PUT", "/api/profiles/p1", body={"name": "YOU"}), None)
+        assert own["statusCode"] == 200
+
+    @pytest.mark.parametrize(
+        "body", [{"name": None}, {"name": 5}, {"birthYearMonth": "2026-07"}, {"birthYearMonth": 1}]
+    )
+    @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
+    def test_bad_values_return_400(self, mock_pt: MagicMock, body: dict[str, object]) -> None:
+        mock_pt.list_profiles.return_value = []
+        result = handler(_make_event("PUT", "/api/profiles/p1", body=body), None)
+        assert result["statusCode"] == 400
+        mock_pt.update_profile.assert_not_called()
 
     @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
     def test_missing_person_returns_404(self, mock_pt: MagicMock) -> None:

@@ -3,17 +3,13 @@ import { DndContext, type DragEndEvent, PointerSensor, closestCenter, useSensor,
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-    ApiError,
     createAccount,
-    createPerson,
     deactivateAccount,
-    deletePerson,
     fetchAllAccounts,
     fetchProfile,
     reactivateAccount,
     reorderAccounts,
     updateAccount,
-    updatePerson,
 } from "../api";
 import LoadingOverlay from "../components/LoadingOverlay";
 import MonthPicker from "../ui/MonthPicker";
@@ -175,14 +171,6 @@ export default function AccountsPage() {
     const [showAccountForm, setShowAccountForm] = useState(false);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [form, setForm] = useState<AccountFormState>(emptyForm());
-
-    // Household (people) panel state.
-    const [showPersonForm, setShowPersonForm] = useState(false);
-    const [personName, setPersonName] = useState("");
-    const [personBirth, setPersonBirth] = useState("");
-    const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
-    const [editPersonName, setEditPersonName] = useState("");
-    const [editPersonBirth, setEditPersonBirth] = useState("");
 
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 
@@ -415,51 +403,6 @@ export default function AccountsPage() {
         }
     };
 
-    // --- People handlers ---
-
-    const handleCreatePerson = async () => {
-        if (!personName.trim() || !personBirth.trim()) {
-            showError("Person name and birth month are required");
-            return;
-        }
-        try {
-            await createPerson(personName.trim(), personBirth.trim());
-            setPersonName("");
-            setPersonBirth("");
-            setShowPersonForm(false);
-            load();
-        } catch (err) {
-            showError(err);
-        }
-    };
-
-    const handleSavePerson = async (personId: string) => {
-        try {
-            await updatePerson(personId, {
-                name: editPersonName.trim(),
-                birthYearMonth: editPersonBirth.trim(),
-            });
-            setEditingPersonId(null);
-            load();
-        } catch (err) {
-            showError(err);
-        }
-    };
-
-    const handleDeletePerson = async (person: Person) => {
-        if (!confirm(`Delete "${person.name}"? This can't be undone.`)) return;
-        try {
-            await deletePerson(person.personId);
-            load();
-        } catch (err) {
-            if (err instanceof ApiError && err.status === 409) {
-                showError(`"${person.name}" still owns one or more accounts. Reassign those accounts first.`);
-                return;
-            }
-            showError(err);
-        }
-    };
-
     // --- Render ---
 
     const renderAccountCells = (account: Account) => {
@@ -623,7 +566,7 @@ export default function AccountsPage() {
                     <div className="form-field">
                         <label>Owner(s)</label>
                         {people.length === 0 ? (
-                            <span className="hint">Add a household member below first, then pick an owner.</span>
+                            <span className="hint">Add a person on the Household page first, then pick an owner.</span>
                         ) : (
                             <div className="owners-checkboxes">
                                 {people.map((p) => (
@@ -829,131 +772,6 @@ export default function AccountsPage() {
                     </table>
                 </section>
             )}
-
-            {/* Household panel */}
-            <section style={{ marginTop: "2rem" }}>
-                <div className="section-heading">
-                    <h2>Household</h2>
-                    {!showPersonForm && (
-                        <button className="small-btn" onClick={() => setShowPersonForm(true)}>
-                            + Add person
-                        </button>
-                    )}
-                </div>
-                <p className="hint">
-                    People who can own accounts. Birth month powers age-based rules in the future simulation feature.
-                </p>
-
-                {showPersonForm && (
-                    <div className="account-form">
-                        <div className="form-field">
-                            <label htmlFor="person-name">Name</label>
-                            <input
-                                id="person-name"
-                                type="text"
-                                value={personName}
-                                onChange={(e) => setPersonName(e.target.value)}
-                            />
-                        </div>
-                        <div className="form-field">
-                            <label htmlFor="person-birth">Birth month</label>
-                            <MonthPicker
-                                id="person-birth"
-                                value={personBirth}
-                                onChange={setPersonBirth}
-                                max={`${new Date().getFullYear()}-12`}
-                            />
-                        </div>
-                        <div className="form-actions">
-                            <button className="primary-btn" onClick={handleCreatePerson}>
-                                Add person
-                            </button>
-                            <button
-                                className="small-btn"
-                                onClick={() => {
-                                    setShowPersonForm(false);
-                                    setPersonName("");
-                                    setPersonBirth("");
-                                }}
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </div>
-                )}
-
-                <table className="data-table">
-                    <thead>
-                        <tr>
-                            <th>Name</th>
-                            <th>Birth month</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {people.length === 0 && (
-                            <tr>
-                                <td colSpan={3} className="empty">
-                                    No people yet
-                                </td>
-                            </tr>
-                        )}
-                        {people.map((person) =>
-                            editingPersonId === person.personId ? (
-                                <tr key={person.personId}>
-                                    <td>
-                                        <input
-                                            type="text"
-                                            value={editPersonName}
-                                            autoFocus
-                                            onChange={(e) => setEditPersonName(e.target.value)}
-                                        />
-                                    </td>
-                                    <td>
-                                        <MonthPicker
-                                            aria-label="Birth month"
-                                            value={editPersonBirth}
-                                            onChange={setEditPersonBirth}
-                                            max={`${new Date().getFullYear()}-12`}
-                                        />
-                                    </td>
-                                    <td className="actions">
-                                        <button className="small-btn" onClick={() => handleSavePerson(person.personId)}>
-                                            Save
-                                        </button>
-                                        <button className="small-btn" onClick={() => setEditingPersonId(null)}>
-                                            Cancel
-                                        </button>
-                                    </td>
-                                </tr>
-                            ) : (
-                                <tr key={person.personId}>
-                                    <td>{person.name}</td>
-                                    <td>{person.birthYearMonth}</td>
-                                    <td className="actions">
-                                        <button
-                                            className="small-btn"
-                                            onClick={() => {
-                                                setEditingPersonId(person.personId);
-                                                setEditPersonName(person.name);
-                                                setEditPersonBirth(person.birthYearMonth);
-                                            }}
-                                        >
-                                            Edit
-                                        </button>
-                                        <button
-                                            className="small-btn delete-btn"
-                                            onClick={() => handleDeletePerson(person)}
-                                        >
-                                            Delete
-                                        </button>
-                                    </td>
-                                </tr>
-                            ),
-                        )}
-                    </tbody>
-                </table>
-            </section>
         </div>
     );
 }
