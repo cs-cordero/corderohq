@@ -40,8 +40,8 @@ export default function AppShell() {
                     </div>
                     <SidebarNav />
                     <div className={styles.navFoot}>
-                        <ThemeToggle />
                         {userName && <div className={styles.signedIn}>Signed in · {userName}</div>}
+                        <ThemeToggle />
                         <button type="button" className={styles.footButton} onClick={signOut}>
                             <span>Sign out</span>
                             <Icon name="arrowFromBar" size={12} />
