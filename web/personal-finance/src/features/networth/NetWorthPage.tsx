@@ -2,7 +2,7 @@ import { useState } from "react";
 import { fetchNetWorthHistory, fetchNetWorthMonth, fetchProfile } from "../../api";
 import Money from "../../components/Money";
 import PageHeader from "../../components/PageHeader";
-import { currentYearMonth, formatMoney, formatMonthName, formatMonthShort } from "../../format";
+import { currentYearMonth, formatMonthName, formatMonthShort } from "../../format";
 import { useAsyncData } from "../../hooks/useAsyncData";
 import table from "../../styles/table.module.css";
 import typeStyles from "../../styles/type.module.css";
@@ -44,10 +44,6 @@ async function loadNetWorth() {
     const latest = latestMonth(history);
     const view = latest === null ? null : await fetchNetWorthMonth(latest);
     return { history, people, view };
-}
-
-function whole(millionths: number): string {
-    return formatMoney(millionths, { cents: false });
 }
 
 /** The net worth record: the KPIs, the chart, the assets by class, and the balances of each month. */
@@ -154,21 +150,11 @@ function Overview({ history, latest, range, breakdown, owners }: OverviewProps) 
     return (
         <>
             <KpiRow label="Top line">
-                <Kpi
-                    label={`Net worth · ${formatMonthShort(latest)}`}
-                    value={<Money value={totals.netWorth} cents={false} />}
-                />
-                <Kpi
-                    label="Change this year"
-                    value={change ? <Money value={change.value} cents={false} sign="always" /> : "—"}
-                />
-                <Kpi label="Total assets" value={<Money value={totals.assets} cents={false} />} />
-                <Kpi
-                    label="Invested"
-                    tip={_INVESTED_TIP}
-                    value={<Money value={invested(history, latest)} cents={false} />}
-                />
-                <Kpi label="Total liabilities" value={<Money value={totals.liabilities} cents={false} />} />
+                <Kpi label={`Net worth · ${formatMonthShort(latest)}`} value={<Money value={totals.netWorth} />} />
+                <Kpi label="Change this year" value={change ? <Money value={change.value} sign="always" /> : "—"} />
+                <Kpi label="Total assets" value={<Money value={totals.assets} />} />
+                <Kpi label="Invested" tip={_INVESTED_TIP} value={<Money value={invested(history, latest)} />} />
+                <Kpi label="Total liabilities" value={<Money value={totals.liabilities} />} />
             </KpiRow>
 
             <div className={styles.charts}>
@@ -242,21 +228,23 @@ function Overview({ history, latest, range, breakdown, owners }: OverviewProps) 
                                                     key={m}
                                                     className={cx(typeStyles.num, styles.valueCell, latestCell(m))}
                                                 >
-                                                    {note && (
-                                                        <Toggletip
-                                                            label={`Note: ${note}`}
-                                                            tip={`Note: ${note}`}
-                                                            align="right"
-                                                            className={styles.noteTip}
-                                                        >
-                                                            <span aria-hidden="true" className={styles.noteDot} />
-                                                        </Toggletip>
-                                                    )}
-                                                    {value === undefined ? (
-                                                        <span className={styles.none}>—</span>
-                                                    ) : (
-                                                        whole(value)
-                                                    )}
+                                                    <span className={styles.cellContent}>
+                                                        {note && (
+                                                            <Toggletip
+                                                                label={`Note: ${note}`}
+                                                                tip={`Note: ${note}`}
+                                                                align="right"
+                                                                className={styles.noteTip}
+                                                            >
+                                                                <span aria-hidden="true" className={styles.noteDot} />
+                                                            </Toggletip>
+                                                        )}
+                                                        {value === undefined ? (
+                                                            <span className={styles.none}>—</span>
+                                                        ) : (
+                                                            <Money value={value} className={styles.figure} />
+                                                        )}
+                                                    </span>
                                                 </td>
                                             );
                                         })}
@@ -279,7 +267,7 @@ function Overview({ history, latest, range, breakdown, owners }: OverviewProps) 
                                     </th>
                                     {columns.map((m) => (
                                         <td key={m} className={cx(typeStyles.num, styles.valueCell, latestCell(m))}>
-                                            {whole(row.value(m))}
+                                            <Money value={row.value(m)} className={styles.figure} />
                                         </td>
                                     ))}
                                 </tr>

@@ -356,13 +356,37 @@
     color: var(--muted);
 }
 
+/* The figures of this table use the body size, the same as the account names next to them. */
+.valueCell,
+.figure {
+    font-size: var(--text);
+}
+
+/* The note marker and the figure share one line, and their middles line up. */
+.cellContent {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
 .none {
     color: var(--muted);
 }
 
+/*
+ * The marker of a note. A <summary> sits on a text line inside its <details>, and it lines up by its baseline.
+ * The marker has no text, so its baseline is the bottom of the dot, and the dot then sits on the text baseline.
+ * With no line height and a top alignment, the <details> box is as high as the marker, and the flex line of
+ * the cell centres it on the figure.
+ */
 .noteTip {
-    margin-right: 8px;
-    vertical-align: -2px;
+    line-height: 0;
+    vertical-align: baseline;
+}
+
+.noteTip > summary {
+    vertical-align: top;
 }
 
 .noteDot {

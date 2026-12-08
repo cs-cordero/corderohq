@@ -1,3 +1,4 @@
+import Money from "../../components/Money";
 import { formatMoney, formatMonthShort } from "../../format";
 import typeStyles from "../../styles/type.module.css";
 import { ASSET_CLASS_LABELS } from "../../types";
@@ -11,10 +12,6 @@ interface ClassBreakdownProps {
     classes: readonly ClassShare[];
     total: number;
     invested: number;
-}
-
-function whole(millionths: number): string {
-    return formatMoney(millionths, { cents: false });
 }
 
 /** The assets of the newest month by class: a pie, then a list with a bar for each class. */
@@ -37,7 +34,7 @@ export default function ClassBreakdown({ month, classes, total, invested }: Clas
                         // One slice of the whole circle is a circle. An arc from a point to the same point draws nothing.
                         s.share >= 0.9999 ? (
                             <circle key={s.assetClass} r={1} style={{ fill: classColor(s.assetClass) }}>
-                                <title>{`${label(s.assetClass)}: ${whole(s.value)} (${percentText(1)})`}</title>
+                                <title>{`${label(s.assetClass)}: ${formatMoney(s.value)} (${percentText(1)})`}</title>
                             </circle>
                         ) : (
                             <path
@@ -45,7 +42,7 @@ export default function ClassBreakdown({ month, classes, total, invested }: Clas
                                 d={slicePath(s.start, s.end)}
                                 style={{ fill: classColor(s.assetClass) }}
                             >
-                                <title>{`${label(s.assetClass)}: ${whole(s.value)} (${percentText(s.share)})`}</title>
+                                <title>{`${label(s.assetClass)}: ${formatMoney(s.value)} (${percentText(s.share)})`}</title>
                             </path>
                         ),
                     )}
@@ -64,7 +61,7 @@ export default function ClassBreakdown({ month, classes, total, invested }: Clas
                                 {label(c.assetClass)}
                             </span>
                             <span className={styles.classFigures}>
-                                <span className={typeStyles.num}>{whole(c.value)}</span>
+                                <Money value={c.value} />
                                 <span className={cx(typeStyles.num, styles.percent)}>{percentText(c.share)}</span>
                             </span>
                         </div>
@@ -82,7 +79,7 @@ export default function ClassBreakdown({ month, classes, total, invested }: Clas
                 <div className={cx(styles.classLine, styles.classTotal)}>
                     <span>Total assets</span>
                     <span className={styles.classFigures}>
-                        <span className={typeStyles.num}>{whole(total)}</span>
+                        <Money value={total} />
                         <span className={cx(typeStyles.num, styles.percent)}>{percentText(1)}</span>
                     </span>
                 </div>
@@ -94,7 +91,7 @@ export default function ClassBreakdown({ month, classes, total, invested }: Clas
                         </Toggletip>
                     </span>
                     <span className={styles.classFigures}>
-                        <span className={typeStyles.num}>{whole(invested)}</span>
+                        <Money value={invested} />
                         <span className={cx(typeStyles.num, styles.percent)}>
                             {total > 0 ? percentText(invested / total) : "—"}
                         </span>

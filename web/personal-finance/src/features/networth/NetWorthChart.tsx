@@ -1,4 +1,5 @@
 import { type PointerEvent, useState } from "react";
+import Money from "../../components/Money";
 import { formatMoney, formatYearMonth } from "../../format";
 import typeStyles from "../../styles/type.module.css";
 import { cx } from "../../ui/cx";
@@ -11,10 +12,6 @@ interface NetWorthChartProps {
     /** The net worth of each month, in millionths of a dollar. */
     values: readonly number[];
     range: Range;
-}
-
-function whole(millionths: number): string {
-    return formatMoney(millionths, { cents: false });
 }
 
 /**
@@ -30,8 +27,8 @@ export default function NetWorthChart({ months, values, range }: NetWorthChartPr
     const path = values.map((v, i) => `${i === 0 ? "M" : "L"}${(x(i) * 10).toFixed(1)} ${y(v).toFixed(2)}`).join(" ");
     const last = values.length - 1;
     const label =
-        `Line chart of net worth from ${whole(values[0])} in ${formatYearMonth(months[0])} ` +
-        `to ${whole(values[last])} in ${formatYearMonth(months[last])}`;
+        `Line chart of net worth from ${formatMoney(values[0])} in ${formatYearMonth(months[0])} ` +
+        `to ${formatMoney(values[last])} in ${formatYearMonth(months[last])}`;
     const dotSize = months.length <= 12 ? 7 : months.length <= 36 ? 5 : 4;
     // A month beyond the range, from an old state, shows no popup.
     const shown = active !== null && active <= last ? active : null;
@@ -86,7 +83,7 @@ export default function NetWorthChart({ months, values, range }: NetWorthChartPr
                         style={{ left: `${x(shown)}%`, top: `${y(values[shown])}%` }}
                     >
                         <span className={styles.popupMonth}>{formatYearMonth(months[shown])}</span>
-                        <span className={cx(typeStyles.num, styles.popupValue)}>{whole(values[shown])}</span>
+                        <Money value={values[shown]} className={styles.popupValue} />
                     </div>
                 )}
                 {xLabels(months, range).map(({ index, label: text }) => (

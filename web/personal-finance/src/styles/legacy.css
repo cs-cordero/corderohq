@@ -56,34 +56,6 @@
         font-weight: 500;
     }
 
-    /* Month picker */
-    .month-picker {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        margin-bottom: 1.5rem;
-    }
-
-    .month-picker button {
-        background: #fff;
-        border: 1px solid #d1d5db;
-        border-radius: 6px;
-        padding: 0.4rem 0.75rem;
-        cursor: pointer;
-        font-size: 1rem;
-    }
-
-    .month-picker button:hover {
-        background: #f1f5f9;
-    }
-
-    .month-label {
-        font-weight: 600;
-        font-size: 1.1rem;
-        min-width: 10rem;
-        text-align: center;
-    }
-
     /* Tables */
     .data-table {
         width: 100%;
@@ -156,53 +128,6 @@
         padding: 0.4rem 0.75rem;
     }
 
-    /* Cross-browser month + year picker (two selects). */
-    .month-year-input {
-        display: inline-flex;
-        gap: 0.4rem;
-    }
-
-    /* --- Net worth: two-pane (record | history) layout --- */
-    .networth-split {
-        display: flex;
-        gap: 1.5rem;
-        align-items: flex-start;
-    }
-
-    .networth-pane {
-        flex: 1 1 0;
-        min-width: 0; /* lets the history table scroll instead of blowing out the layout */
-    }
-
-    .networth-entry-pane {
-        flex-basis: 42%;
-    }
-
-    @media (max-width: 1100px) {
-        .networth-split {
-            flex-direction: column;
-        }
-        .networth-pane {
-            width: 100%;
-            flex-basis: auto;
-        }
-    }
-
-    .pane-title {
-        margin: 0 0 0.75rem;
-    }
-
-    .nw-total-row td {
-        font-weight: 600;
-        border-top: 2px solid #cbd5e1;
-        background: #f8fafc;
-    }
-
-    .nw-networth-row td {
-        color: #0f172a;
-        font-size: 1.02em;
-    }
-
     .muted {
         color: #cbd5e1;
     }
@@ -227,11 +152,6 @@
         outline: none;
         border-color: #2563eb;
         box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
-    }
-
-    .currency-input {
-        width: 8rem;
-        text-align: right;
     }
 
     .explanation-input {
@@ -294,124 +214,6 @@
         white-space: nowrap;
     }
 
-    .toolbar {
-        display: flex;
-        gap: 0.5rem;
-        margin-bottom: 1rem;
-        align-items: center;
-        flex-wrap: wrap;
-    }
-
-    /* Uneditable net-worth summary row below the entry tables. */
-    .nw-networth-summary {
-        margin-top: 0.6rem;
-    }
-
-    /* Fixed column layout so the Assets and Liabilities tables share widths and line
-       up column-for-column (two separate tables otherwise size to their own content). */
-    .networth-grid {
-        table-layout: fixed;
-        width: 100%;
-    }
-
-    .networth-grid .nw-col-account {
-        width: 42%;
-    }
-
-    .networth-grid .nw-col-class {
-        width: 30%;
-    }
-
-    .networth-grid .nw-col-value {
-        width: 28%;
-    }
-
-    /* Per-class label cell (muted; the account name carries the emphasis). */
-    .nw-class-cell {
-        color: #475569;
-        font-size: 0.9rem;
-    }
-
-    /* Add-asset-class + per-account subtotal helper rows. */
-    .nw-add-class-row td {
-        padding-top: 0.2rem;
-        padding-bottom: 0.4rem;
-    }
-
-    .nw-subtotal-row td {
-        font-size: 0.85rem;
-        color: #64748b;
-        border-bottom: 1px solid #e5e7eb;
-    }
-
-    /* The carried-from note now lives under the value input (right-aligned via the
-       .num cell) instead of a trailing empty column, so the value reaches the edge. */
-    .nw-carried-note {
-        font-size: 0.78rem;
-        color: #94a3b8;
-        margin-top: 0.15rem;
-    }
-
-    /* Value + per-account note toggle on one line; input flexes, icon is fixed. */
-    .nw-value-row {
-        display: flex;
-        align-items: center;
-        gap: 0.35rem;
-    }
-
-    .networth-grid .nw-value-row .currency-input {
-        flex: 1;
-        min-width: 0;
-        width: auto;
-    }
-
-    .nw-note-toggle {
-        background: none;
-        border: none;
-        cursor: pointer;
-        color: #cbd5e1;
-        font-size: 0.85rem;
-        line-height: 1;
-        padding: 0 0.15rem;
-    }
-
-    .nw-note-toggle.has-note {
-        color: #2563eb;
-    }
-
-    .nw-note-editor {
-        width: 100%;
-        box-sizing: border-box;
-        margin-top: 0.3rem;
-        font: inherit;
-        text-align: left; /* notes are prose, not a number, despite the .num cell */
-        resize: vertical;
-    }
-
-    /* "Excluded from net worth" badge shown beside an account name. */
-    .nw-excluded-badge {
-        margin-left: 0.4rem;
-        vertical-align: middle;
-    }
-
-    /* Second Save button at the bottom of a long record form. */
-    .nw-bottom-save {
-        margin-top: 1rem;
-    }
-
-    /* Account type shown as a muted sub-line under the name (its own column was
-       dropped to free width for a roomy Account and a Value that fits large numbers). */
-    .nw-entry-type {
-        font-size: 0.78rem;
-        color: #94a3b8;
-    }
-
-    .networth-grid .currency-input {
-        width: 100%;
-        box-sizing: border-box;
-        text-align: right;
-    }
-
     .save-section {
         display: flex;
         flex-direction: column;
@@ -453,13 +255,6 @@
         background: #fee2e2;
         color: #7f1d1d;
         border: 1px solid #fca5a5;
-    }
-
-    .badge-pinned {
-        background: #fef3c7;
-        color: #92400e;
-        border: 1px solid #fcd34d;
-        margin-left: 0.5rem;
     }
 
     .badge-category_hard_delete {
@@ -602,27 +397,6 @@
     /* Selected row highlight */
     .selected-row {
         background: #eff6ff !important;
-    }
-
-    /* Month-state badges (lock / grace) */
-    .month-state-badge {
-        margin-left: 0.5rem;
-        padding: 0.15rem 0.5rem;
-        border-radius: 4px;
-        font-size: 0.7rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        font-weight: 600;
-    }
-
-    .month-state-badge.month-locked {
-        background: #e5e7eb;
-        color: #6b7280;
-    }
-
-    .month-state-badge.month-grace {
-        background: #fef3c7;
-        color: #92400e;
     }
 }
 

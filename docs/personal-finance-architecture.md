@@ -573,7 +573,11 @@ The name of a person must be free in the household, with no regard to case, and 
 characters. A birth month must be a real month, from `1900-01` to the current month. An account
 name has 1 to 100 characters. Account notes lose their outer spaces, blank notes are removed, and
 notes have at most 1,000 characters. The payoff month of loan terms must be a real month. The
-account reorder must list each account once, active and inactive, and nothing else.
+account reorder must list each account once, active and inactive, and nothing else. The save of a
+net worth month refuses a month that does not exist, an account in two rows, a class two times in
+one row, and a value above one trillion dollars. A class can have a value only when the account holds
+it now, held it before, or has a stored value for it in that month. An inactive account takes no new
+value after its last month.
 
 A change to a transaction uses `POST`, and not `PUT` or `DELETE`. A CloudFront cache policy can
 remove the body from the other two methods.
@@ -1718,11 +1722,10 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-**The old pages.** The pages in `pages/` are the pages from before the new design:
-`NetWorthEntryPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
-only inside that block, so they cannot touch the new shell. An old page keeps its own light colours
-in the dark theme. Until the new Record month page exists, the old entry page is at
-`/net-worth/record`.
+**The old pages.** The pages in `pages/` are the pages from before the new design: `AuditLogPage`
+and `AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page`
+block. The rules of `styles/legacy.css` apply only inside that block, so they cannot touch the new
+shell. An old page keeps its own light colours in the dark theme.
 
 `features/household/` is the Household page. It lists each person, with the birth month, the
 income sources, and the accounts of the person. Inactive accounts and deactivated sources count,
@@ -1746,6 +1749,13 @@ values use the carried value of a class with no stored value. "Change this year"
 December of the year before, or with the first month of the year when that December has no record.
 The chart axis uses steps of 1, 2, 2.5, 5, or 10 times a power of ten, and does not have to include
 zero. A month with no record is not in the chart or the table.
+
+`features/record/` is the Record month page, at `/net-worth/record?month=`. It shows each class of
+each account in the month view, with the carried value of an earlier month. A stored value shows in
+its input. An empty input shows the carried value in grey, and Save sends that value. This also
+applies to an input that the user empties. One save sends each class of each account: the typed
+value, or else the stored value, or else the carried value. A class with none of them is not in the
+request. `recordMonth.logic.ts` holds the rules.
 
 `features/income/` is the Income page. It shows a card for each income source, with the recurring
 incomes of the month, and the one-time incomes of the month. A change of a recurring income is a
@@ -1774,7 +1784,7 @@ page uses it, so a new field in a response needs a change in both files.
 
 The shared parts are `auth.ts`, which holds the PKCE flow and permits one token request at a time,
 and `api.ts`, which holds the typed wrappers. The shared components of the old pages are
-`MonthPicker`, `LoadingOverlay`, `StatusMessage`, and `DevBanner`.
+`LoadingOverlay`, `StatusMessage`, and `DevBanner`.
 
 The CDK stack sends the build output to S3 with a `BucketDeployment`. That step also writes a
 `config.json` beside it, which holds the Cognito domain, the client ID, and the stage. One bundle
