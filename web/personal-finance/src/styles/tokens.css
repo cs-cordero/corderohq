@@ -37,7 +37,7 @@
     /* The theme button shows a small square: empty in the light theme, filled in the dark theme. */
     --theme-dot: transparent;
 
-    /* Each asset class has a fixed colour. Other classes use the Real estate grey for now. */
+    /* Each asset class has a fixed colour. Other classes use the Real Estate grey for now. */
     --class-target-date: #2a78d6;
     --class-us-large-cap: #eb6834;
     --class-cash: #1baf7a;
