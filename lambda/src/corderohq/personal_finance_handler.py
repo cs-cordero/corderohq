@@ -586,7 +586,10 @@ def _hard_delete_category(event: dict[str, Any], category_id: str, user: dict[st
     if body.get("confirm") is not True:
         return _response(400, "confirm: true is required for hard delete")
     confirm_name = body.get("confirmName")
-    explanation = (body.get("explanation") or "").strip()
+    try:
+        explanation = parse_explanation(body.get("explanation"))
+    except ValueError as e:
+        return _response(400, str(e))
     if not explanation:
         return _response(400, "explanation is required")
 
@@ -2356,12 +2359,17 @@ def _get_summary(event: dict[str, Any], now: datetime) -> dict[str, Any]:
 # --- Audit log ---
 
 
+# The largest number of entries that one read of the audit log returns.
+AUDIT_LOG_LIMIT_MAX = 200
+
+
 def _get_audit_log(event: dict[str, Any]) -> dict[str, Any]:
+    """Return the newest audit entries. The query `limit` is a whole number from 1 to AUDIT_LOG_LIMIT_MAX (10)."""
+
     limit_str = (event.get("queryStringParameters") or {}).get("limit", "10")
-    try:
-        limit = max(1, min(int(limit_str), 200))
-    except ValueError:
-        limit = 10
+    if not limit_str.isdigit() or not 1 <= int(limit_str) <= AUDIT_LOG_LIMIT_MAX:
+        return _response(400, f"limit must be a whole number from 1 to {AUDIT_LOG_LIMIT_MAX}")
+    limit = int(limit_str)
 
     entries = _AUDIT_LOG_TABLE.read_recent_entries(limit)
     return _json_response(200, json.dumps(entries, default=_json_default))

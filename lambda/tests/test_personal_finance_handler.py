@@ -629,6 +629,21 @@ class TestHardDeleteCategory:
         )
         assert result["statusCode"] == 400
 
+    @pytest.mark.parametrize("explanation", [5, "   ", "x" * 1001])
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    def test_bad_explanation_returns_400(self, mock_ct: MagicMock, explanation: object) -> None:
+        result = handler(
+            _make_event(
+                "DELETE",
+                "/api/categories/cat1",
+                body={"confirm": True, "confirmName": "Groceries", "explanation": explanation},
+                groups=[_ADMIN_GROUP_FOR_HARD_DELETE],
+            ),
+            None,
+        )
+        assert result["statusCode"] == 400
+        mock_ct.delete_category.assert_not_called()
+
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
@@ -1657,6 +1672,13 @@ class TestGetAuditLog:
         mock_audit.read_recent_entries.return_value = []
         handler(_make_event("GET", "/api/audit-log", query={"limit": "10"}), None)
         mock_audit.read_recent_entries.assert_called_once_with(10)
+
+    @pytest.mark.parametrize("limit", ["abc", "0", "201", "-5", "2.5", ""])
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    def test_a_bad_limit_returns_400(self, mock_audit: MagicMock, limit: str) -> None:
+        result = handler(_make_event("GET", "/api/audit-log", query={"limit": limit}), None)
+        assert result["statusCode"] == 400
+        mock_audit.read_recent_entries.assert_not_called()
 
 
 class TestPostBudgetUpdate:

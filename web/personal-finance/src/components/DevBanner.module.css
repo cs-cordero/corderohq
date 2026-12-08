@@ -1,0 +1,54 @@
+/* The banner uses fixed warning colours in both themes, so that it cannot look like a part of the app. */
+.banner {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 4px 16px;
+    background: repeating-linear-gradient(-45deg, #fbbf24, #fbbf24 20px, #1a1a2e 20px, #1a1a2e 40px);
+    box-shadow: 0 2px 4px rgb(0 0 0 / 30%);
+}
+
+/* A simulated date switches the stripes to red, so that no one forgets that the clock is not real. */
+.simulating {
+    background: repeating-linear-gradient(-45deg, #f43f5e, #f43f5e 20px, #1a1a2e 20px, #1a1a2e 40px);
+}
+
+.badge {
+    padding: 2px 12px;
+    background: #fbbf24;
+    color: #1a1a2e;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+}
+
+.sim {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    background: #1a1a2e;
+    color: #fbbf24;
+    font-size: 13px;
+}
+
+.date {
+    width: 160px;
+}
+
+.active {
+    color: #fde047;
+    font-weight: 700;
+}
+
+.problem {
+    color: #fda4af;
+    font-weight: 600;
+}

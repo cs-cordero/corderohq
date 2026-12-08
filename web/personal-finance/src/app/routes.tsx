@@ -1,6 +1,7 @@
 import { Navigate, useSearchParams, type RouteObject } from "react-router";
 import { IS_DEV } from "../dev";
 import AccountsPage from "../features/accounts/AccountsPage";
+import AdminPage from "../features/admin/AdminPage";
 import AllocationsPage from "../features/allocations/AllocationsPage";
 import ImportPage from "../features/import/ImportPage";
 import HouseholdPage from "../features/household/HouseholdPage";
@@ -8,12 +9,10 @@ import IncomePage from "../features/income/IncomePage";
 import NetWorthPage from "../features/networth/NetWorthPage";
 import RecordMonthPage from "../features/record/RecordMonthPage";
 import SummaryPage from "../features/summary/SummaryPage";
+import AuditLogPage from "../features/audit-log/AuditLogPage";
 import TransactionsPage from "../features/transactions/TransactionsPage";
-import AdminToolsPage from "../pages/AdminToolsPage";
-import AuditLogPage from "../pages/AuditLogPage";
 import AppShell from "./AppShell";
 import CallbackPage from "./CallbackPage";
-import LegacyPage from "./LegacyPage";
 
 // Keep the query of an old path, so that a link with `?month=` still opens that month.
 function RedirectWithQuery({ to }: { to: string }) {
@@ -26,14 +25,8 @@ function RedirectWithQuery({ to }: { to: string }) {
 }
 
 export const ROUTES: RouteObject[] = [
-    {
-        path: "/callback",
-        element: (
-            <LegacyPage>
-                <CallbackPage />
-            </LegacyPage>
-        ),
-    },
+    // The sign-in callback is outside the app shell.
+    { path: "/callback", element: <CallbackPage /> },
     {
         element: <AppShell />,
         children: [
@@ -46,22 +39,8 @@ export const ROUTES: RouteObject[] = [
             { path: "net-worth/record", element: <RecordMonthPage /> },
             { path: "accounts", element: <AccountsPage /> },
             { path: "household", element: <HouseholdPage /> },
-            {
-                path: "audit-log",
-                element: (
-                    <LegacyPage>
-                        <AuditLogPage />
-                    </LegacyPage>
-                ),
-            },
-            {
-                path: "admin",
-                element: (
-                    <LegacyPage>
-                        <AdminToolsPage />
-                    </LegacyPage>
-                ),
-            },
+            { path: "audit-log", element: <AuditLogPage /> },
+            { path: "admin", element: <AdminPage /> },
 
             // The kit gallery, only in dev. It loads in its own chunk.
             ...(IS_DEV
