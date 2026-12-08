@@ -4,10 +4,10 @@ import os
 import re
 from datetime import UTC, date, datetime
 
-# The one pattern for YYYY-MM. The budget, the transactions, and the net worth record all
-# use it, so each one checks a year-month in the same way. It belongs to no single feature,
-# so it lives here.
-YEAR_MONTH_PATTERN = re.compile(r"^\d{4}-\d{2}$")
+# The one pattern for YYYY-MM, with a real month from 01 to 12. The budget, the transactions, and
+# the net worth record all use it, so each one checks a year-month in the same way. It belongs to
+# no single feature, so it lives here.
+YEAR_MONTH_PATTERN = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
 def get_env_var(name: str) -> str:

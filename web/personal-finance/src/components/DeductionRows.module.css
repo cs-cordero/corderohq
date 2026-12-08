@@ -1,0 +1,35 @@
+.rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.none {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.name {
+    flex: 1 1 200px;
+}
+
+.kind {
+    flex: 0 1 180px;
+}
+
+.amount {
+    width: 140px;
+}
+
+.add {
+    align-self: flex-start;
+}

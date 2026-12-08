@@ -38,8 +38,10 @@ transaction change — see **Audit scope**.
 ```
 web/personal-finance/    React + TypeScript frontend (Vite)
     src/
-        pages/       Top-level route pages
-        components/  Shared UI components
+        features/    The pages, one folder for each page
+        app/         The shell, the routes, the sign-in callback, and the theme
+        ui/          The UI kit: components with no domain knowledge
+        components/  Shared components that know the domain
         api.ts       Typed API client
         auth.ts      Cognito PKCE auth + token refresh
         ...
@@ -142,7 +144,12 @@ it.
 |                        |                    |            | nameHistory (list of        |
 |                        |                    |            | {previousName, replacedAt   |
 |                        |                    |            | ISO-8601 UTC}). Soft-delete |
-|                        |                    |            | via active=False. Names are |
+|                        |                    |            | via active=False.           |
+|                        |                    |            | deactivatedYearMonth: the   |
+|                        |                    |            | month in ET of the          |
+|                        |                    |            | deactivation, on an         |
+|                        |                    |            | inactive category only.     |
+|                        |                    |            | Names are                   |
 |                        |                    |            | unique case-insensitive     |
 |                        |                    |            | across active + inactive —  |
 |                        |                    |            | see **Category name         |
@@ -256,6 +263,10 @@ in detail yet. See the code in `networth/` and in `aws/dynamodb/` (`profile.py`,
 |                          |                       |            | default for the type) and  |
 |                          |                       |            | accountNumberLastFour      |
 |                          |                       |            | (list of 4-digit strings). |
+|                          |                       |            | deactivatedYearMonth and   |
+|                          |                       |            | removedAssetClasses: see   |
+|                          |                       |            | **The months on an         |
+|                          |                       |            | account**.                 |
 |                          |                       |            | Every liability            |
 |                          |                       |            | (credit_card, mortgage,    |
 |                          |                       |            | other_liability) has the   |
@@ -264,6 +275,44 @@ in detail yet. See the code in `networth/` and in `aws/dynamodb/` (`profile.py`,
 |                          |                       |            | in each month.             |
 +--------------------------+-----------------------+------------+----------------------------+
 ```
+
+### The months on an account
+
+An account stores two months. Each one is the last month in which a thing counts, in the same sense
+as `endMonth` of a recurring income. An account that the user deactivates in March counts in March,
+and not from April on.
+
+- `deactivatedYearMonth`: `POST /api/accounts/{id}/deactivate` sets it to the current month in ET.
+  A deactivate of an account that is inactive already changes nothing, so the stored month stays.
+  `POST /api/accounts/{id}/reactivate` removes it. An account that was inactive before this
+  attribute existed has no month.
+- `removedAssetClasses`: a map from an asset class to a month. `PUT /api/accounts/{id}` sets the
+  current month in ET for each class that the request takes out of `assetClasses`. It deletes the
+  entry of a class that the request adds again. An empty map is not stored. Only an account type
+  with a free choice of classes can change `assetClasses`, so a type with a fixed class and a
+  liability never get an entry.
+
+The account response includes both attributes when they are present. The net worth routes do not
+read them. The frontend calculates each total that it shows.
+
+### A change of the date
+
+`POST /api/transactions/update` accepts `transactionDate`. It must be a real date, as `YYYY-MM-DD`,
+else the response is `400`. The stored date is no change, and the usual update runs.
+
+The sort key holds the date, so a new date needs a new item. The new item has each attribute of the
+old one, also `createdAt` and `fingerprint`, with a new `sortId` and the `yearMonth` of the new date.
+Each other change of the same request applies to the new item. One `transact_write_items` call puts
+the new item and deletes the old key, with the condition `attribute_exists(sortId)`. Two separate
+calls could leave two items after a failure, and the summary would then count the money two times.
+If the old item is gone, the response is `404`.
+
+The old month and the new month must both be editable, with the usual override rule. The response
+is the new item, so the frontend replaces the old row by its old key.
+
+The CSV import looks for saved fingerprints in the months of the file and in one month on each side.
+A transaction that moves more than one month away is outside that range, so a second import of its
+file saves the row again.
 
 ### Category name uniqueness
 
@@ -309,6 +358,20 @@ at a time.
 
 Every route needs a JWT, and every route sits under `/api`. The handler reads
 `(method, rawPath)`, and sends each request to a private function.
+
+The server checks each request in full, because a client can send any body. A body that is not a
+JSON object gets a `400` on every route. A name of a category or a group must be a string of 1 to
+100 characters after the outer white space is removed, and a duplicate name gets a `400`. An
+explanation is at most 1,000 characters. A reorder of the groups must list each group that is not
+a system group, once. A reorder of the categories of a group must list each category of the group,
+active or not, once, and only known categories. A reorder of the income sources must list each
+income source, active or not, once. A bad list gets a `400` and changes nothing. A deactivation of
+a category or an income source refuses a `confirm` that is not a bool. A transaction's category
+must exist, and a new or changed category must be active; a transaction keeps a stored category
+that was deactivated later. A description is at most 500 characters. The update and delete routes
+check that `yearMonth` is YYYY-MM and `sortId` is a string. The import upload refuses a `csvData`
+that is not a string and a `flipSigns` that is not a bool. Each row of the import commit needs a
+real date, as YYYY-MM-DD, and two rows of one commit must not have the same fingerprint.
 
 ```
 +--------+------------------------------------------+------------------------------------+
@@ -357,7 +420,9 @@ Every route needs a JWT, and every route sits under `/api`. The handler reads
 |        |                                          | amount. If confirm is absent or    |
 |        |                                          | false and affectedMonths is non-   |
 |        |                                          | empty, it returns 409 so the UI    |
-|        |                                          | can prompt.                        |
+|        |                                          | can prompt. Sets                   |
+|        |                                          | deactivatedYearMonth to the        |
+|        |                                          | current month in ET.               |
 +--------+------------------------------------------+------------------------------------+
 | POST   | /api/categories/{id}/reactivate          | Reactivate a deactivated category. |
 |        |                                          | The future values dropped at       |
@@ -375,8 +440,8 @@ Every route needs a JWT, and every route sits under `/api`. The handler reads
 |        |                                          | audit entry. Body requires         |
 |        |                                          | confirm=true, confirmName matching |
 |        |                                          | the current category name, and     |
-|        |                                          | explanation. Hidden from the       |
-|        |                                          | normal categories page. See        |
+|        |                                          | explanation. Only the Admin page   |
+|        |                                          | offers it, not Allocations. See    |
 |        |                                          | **Hard delete semantics**.         |
 +--------+------------------------------------------+------------------------------------+
 | GET    | /api/budget/{YYYY-MM}                    | Get targets for a month. For dense |
@@ -392,6 +457,12 @@ Every route needs a JWT, and every route sits under `/api`. The handler reads
 |        |                                          | month is not yet dense — see       |
 |        |                                          | **Carry-Forward**.                 |
 +--------+------------------------------------------+------------------------------------+
+| GET    | /api/budget/{YYYY-MM}/later-changes      | Each later month that holds its    |
+|        |                                          | own carried amount for a category: |
+|        |                                          | [{categoryId, yearMonth,           |
+|        |                                          | carriedAmount}]. See **Later       |
+|        |                                          | changes**.                         |
++--------+------------------------------------------+------------------------------------+
 | POST   | /api/budget/{YYYY-MM}/replace            | Dense-month write (current, grace, |
 |        |                                          | or — via override — locked).       |
 |        |                                          | Replace-all semantics; body must   |
@@ -399,7 +470,9 @@ Every route needs a JWT, and every route sits under `/api`. The handler reads
 |        |                                          | existing row or a non-zero         |
 |        |                                          | transaction in this month. Writes  |
 |        |                                          | per-category audit entries for     |
-|        |                                          | every diff.                        |
+|        |                                          | every diff. Each target that       |
+|        |                                          | changes a value needs its own      |
+|        |                                          | explanation.                       |
 +--------+------------------------------------------+------------------------------------+
 | POST   | /api/budget/{YYYY-MM}/update             | Future-month write. Body lists     |
 |        |                                          | only the categories the user       |
@@ -414,11 +487,16 @@ Every route needs a JWT, and every route sits under `/api`. The handler reads
 |        |                                          | semantics**. Writes per-category   |
 |        |                                          | audit entries: UPDATE or CLEAR for |
 |        |                                          | a carried amount, PIN or UNPIN for |
-|        |                                          | a pinned amount.                   |
+|        |                                          | a pinned amount. Each target that  |
+|        |                                          | changes a value needs its own      |
+|        |                                          | explanation.                       |
 +--------+------------------------------------------+------------------------------------+
 | GET    | /api/transactions?month=YYYY-MM          | List transactions for a month.     |
 +--------+------------------------------------------+------------------------------------+
-| POST   | /api/transactions                        | Create one transaction.            |
+| POST   | /api/transactions                        | Create one transaction. The        |
+|        |                                          | transactionDate must be a real     |
+|        |                                          | date, as YYYY-MM-DD. Its first     |
+|        |                                          | seven characters are the month.    |
 +--------+------------------------------------------+------------------------------------+
 | POST   | /api/transactions/upload                 | Body {csvData, accountId,          |
 |        |                                          | flipSigns?}. Returns the parsed    |
@@ -432,13 +510,17 @@ Every route needs a JWT, and every route sits under `/api`. The handler reads
 +--------+------------------------------------------+------------------------------------+
 | POST   | /api/transactions/commit                 | Body {rows, override?}. Checks     |
 |        |                                          | every row first; rejects the batch |
-|        |                                          | if any row has an issue. Drops     |
-|        |                                          | each row whose fingerprint exists  |
+|        |                                          | if any row has an issue. Each      |
+|        |                                          | transactionDate must be a real     |
+|        |                                          | date, as YYYY-MM-DD. Drops each    |
+|        |                                          | row whose fingerprint exists       |
 |        |                                          | (skippedDuplicates).               |
 +--------+------------------------------------------+------------------------------------+
-| POST   | /api/transactions/update                 | Update mutable fields (description,|
+| POST   | /api/transactions/update                 | Update mutable fields              |
+|        |                                          | (transactionDate, description,     |
 |        |                                          | amount, budgetTreatment,           |
-|        |                                          | categoryId, accountId, note).      |
+|        |                                          | categoryId, accountId, note). See  |
+|        |                                          | **A change of the date**.          |
 +--------+------------------------------------------+------------------------------------+
 | POST   | /api/transactions/delete                 | Body {items: [{yearMonth, sortId}, |
 |        |                                          | ...]}. Batch delete.               |
@@ -471,9 +553,11 @@ Assign** for the bodies and the responses.
 | POST   | /api/income-sources/{id}/reactivate        | The same as a category.                |
 | GET    | /api/income/{YYYY-MM}                      | The income plan of one month.          |
 | POST   | /api/income/{YYYY-MM}/replace              | Dense-month write of the recurring     |
-|        |                                            | incomes.                               |
+|        |                                            | incomes. Each entry that changes a     |
+|        |                                            | value needs its own explanation.       |
 | POST   | /api/income/{YYYY-MM}/update               | Future-month write of the recurring    |
-|        |                                            | incomes.                               |
+|        |                                            | incomes. Each entry that changes a     |
+|        |                                            | value needs its own explanation.       |
 | POST   | /api/income/{YYYY-MM}/one-time             | Create a one-time income (no           |
 |        |                                            | `plannedIncomeId`), change it (an id), |
 |        |                                            | or delete it (an id and `delete:       |
@@ -486,6 +570,15 @@ Gateway, and the Lambda never sees the request.
 
 The net worth record has its own routes: `/api/profiles/...`,
 `/api/accounts/...`, and `/api/net-worth/...`. See `handler()` in `personal_finance_handler.py`.
+The name of a person must be free in the household, with no regard to case, and has 1 to 100
+characters. A birth month must be a real month, from `1900-01` to the current month. An account
+name has 1 to 100 characters. Account notes lose their outer spaces, blank notes are removed, and
+notes have at most 1,000 characters. The payoff month of loan terms must be a real month. The
+account reorder must list each account once, active and inactive, and nothing else. The save of a
+net worth month refuses a month that does not exist, an account in two rows, a class two times in
+one row, and a value above one trillion dollars. A class can have a value only when the account holds
+it now, held it before, or has a stored value for it in that month. An inactive account takes no new
+value after its last month.
 
 A change to a transaction uses `POST`, and not `PUT` or `DELETE`. A CloudFront cache policy can
 remove the body from the other two methods.
@@ -559,7 +652,7 @@ offset. The grace period ends at **midnight ET on day 8** of the new month.
 | `POST /api/budget/{YYYY-MM}/replace` | `{YYYY-MM}` must be the current month, GRACE, or — via override — LOCKED |
 | `POST /api/budget/{YYYY-MM}/update` | `{YYYY-MM}` must be strictly in the future — i.e., EDITABLE and `yearMonth > current_ym` (one of the next 12 months). A write to the current month, the grace month, or any locked month is rejected with `409`; those months are dense and `/replace` is the right endpoint. Override does not unlock `/update` for non-future months — it has no use here |
 | `POST /api/transactions` | `transactionDate`'s year-month must be EDITABLE or GRACE |
-| `POST /api/transactions/update` | The `yearMonth` of the row must be EDITABLE or GRACE. An update cannot change `transactionDate` |
+| `POST /api/transactions/update` | The `yearMonth` of the row must be EDITABLE or GRACE. A new `transactionDate` must also have a month that is EDITABLE or GRACE |
 | `POST /api/transactions/delete` | Each item's `yearMonth` must be EDITABLE or GRACE |
 | `POST /api/transactions/commit` | Every row's `transactionDate` year-month must be EDITABLE or GRACE; see **CSV commit semantics** |
 | `POST /api/income/{YYYY-MM}/replace` | The same as the budget `/replace` |
@@ -592,7 +685,7 @@ The hard delete, `DELETE /api/categories/{id}`, uses the same group claim. It do
 `override` flag, because only an admin may do it in any case. See **Hard delete semantics**.
 
 **Admin Operating Model**, below, covers how an admin works day to day: how to make the first
-admin, the toggle in the frontend, what each action does, and the admin tools page.
+admin, the override button in the frontend, what each action does, and the Admin page.
 
 ### Audit scope
 
@@ -607,6 +700,8 @@ Recorded in `BudgetAuditLog-{stage}`:
   row for the category and writes one `CATEGORY_HARD_DELETE` entry.
 - `POST /api/budget/{YYYY-MM}/update` → one `UPDATE` or `CLEAR` entry for each changed carried
   amount, and one `PIN` or `UNPIN` entry for each changed pinned amount.
+- In `/replace` and `/update`, each entry gets the explanation of its own target. One target can make
+  two entries, a carried change and a pinned change. Both entries get the explanation of that target.
 - `POST /api/categories/{id}/deactivate`, when `confirm` is `true` and `affectedMonths` holds at
   least one month → one `CLEAR` or `UNPIN` entry for each amount it drops. The budget-target audit
   log therefore stays complete, even when the app drops a value as a side effect. The deactivation
@@ -743,8 +838,7 @@ previous month while it is in grace, or any locked month through the admin overr
 
 ```
 {
-  "targets": [{ "categoryId", "carriedAmount": number, "pinnedAmount"?: number | null }, ...],
-  "explanation": "...",
+  "targets": [{ "categoryId", "carriedAmount": number, "pinnedAmount"?: number | null, "explanation"?: "..." }, ...],
   "override": false
 }
 ```
@@ -762,13 +856,26 @@ request in this order:
      not change.
    - The body must hold every category with a transaction in that month whose amount is not zero.
 
-If the body fails either rule, and editability passed, the response is `409 Conflict`. The body
-lists each `categoryId` that is absent, and the app **writes no rows**. The client must send the
-request again with those entries added. Usually it copies the values that exist.
+3. **An explanation on each changed target.** A target that changes a stored value must have an
+   `explanation` that is not blank. A target with no stored row is a change. A target that changes
+   nothing needs no explanation, and the handler ignores one there. The handler ignores an
+   `explanation` key in the body.
 
-`carriedAmount` must be a number. `0` is valid, and it is a real target. A carried amount is never
-`null`. A `pinnedAmount` key sets the pinned amount (a number) or clears it (`null`). Without the
-key, the stored pinned amount stays.
+If the body fails rule 2, and editability passed, the response is `409 Conflict`. The body lists
+each `categoryId` that is absent, and the app **writes no rows**. The client must send the request
+again with those entries added. Usually it copies the values that exist.
+
+If the body fails rule 3, the response is `400`, with `entriesWithoutExplanation`: the index in
+`targets` of each such target. The app **writes no rows**.
+
+The body does not need a category with no row and no transaction in the month. A category that the
+user made after the month has no row there. An edit of an earlier month leaves it out, and the app
+then writes no row for it in that month.
+
+`carriedAmount` must be an integer of 0 or more. `0` is valid, and it is a real target. A carried
+amount is never `null`. A `pinnedAmount` key sets the pinned amount (an integer of 0 or more) or
+clears it (`null`). Without the key, the stored pinned amount stays. A negative amount, a fraction,
+or a bool gets a `400`, on `/replace` and on `/update`.
 
 Each difference makes one `CREATE` or `UPDATE` entry in the audit log, for one category.
 `/replace` never makes a `DELETE` entry. The body rule stops a client from removing a row by
@@ -781,13 +888,14 @@ editable year-month. Body:
 
 ```
 {
-  "targets": [{ "categoryId", "carriedAmount"?: number | null, "pinnedAmount"?: number | null }, ...],
-  "explanation": "..."
+  "targets": [{ "categoryId", "carriedAmount"?: number | null, "pinnedAmount"?: number | null, "explanation"?: "..." }, ...]
 }
 ```
 
 This endpoint writes a row, or changes the row that is there. It does not touch a category that the
 body leaves out, or a key that a target leaves out. Each target needs at least one of the two keys.
+A target that changes a value needs an `explanation`, with the same rule and the same `400` as
+`/replace`. The handler checks each target before the first write.
 
 `carriedAmount: number` → the month holds that carried amount as its own. `carriedAmount: null` →
 the app removes it, and the month inherits again. `pinnedAmount` works the same way for the pinned
@@ -812,6 +920,23 @@ The response holds the month and the warnings:
 - **matchesInheritedValue** — this appears for each category where the new carried amount equals
   the value that the month inherits already. The frontend then warns the user: the month now holds
   that value as its own, so a later change in an earlier month stops there. (Spec 20.)
+
+### Later changes
+
+`GET /api/budget/{YYYY-MM}/later-changes` returns, before a save, the months at which a change from
+`{YYYY-MM}` on stops:
+
+```
+[{ "categoryId", "yearMonth", "carriedAmount" }, ...]
+```
+
+The list holds each month after `max({YYYY-MM}, current_ym)`, in the editable range, that holds its
+own carried amount for a category. It is in order of month, and then category. A pinned amount does
+not count, because it does not stop a change. The `laterCarriedChanges` warning of `/update` uses the
+same rule.
+
+The list starts after `current_ym` for a past month too. Each dense month holds a carried amount for
+each category, so without that rule the list for a past month would always hold the next month.
 
 ## Carry-Forward
 
@@ -908,8 +1033,11 @@ both of these:
   `CLEAR` or `UNPIN` audit entry for each amount it drops. The budget-target audit trail therefore stays
   complete — see **Audit scope**. The app leaves the past dense rows as they are, in the current
   month, the grace month, and every locked month. The history therefore stays true, as Spec 2
-  requires.
-- **Reactivate** (`POST /api/categories/{id}/reactivate`) — this changes the flag back. It does not
+  requires. The deactivation sets `deactivatedYearMonth` to the current month in ET. A deactivate
+  of a category that is inactive already changes nothing, so the stored month stays. A category
+  that was inactive before this attribute existed has no month.
+- **Reactivate** (`POST /api/categories/{id}/reactivate`) — this changes the flag back, and removes
+  `deactivatedYearMonth`. It does not
   restore a future value that the deactivation dropped. The category joins the active set again. The
   next densify step, or any write to the current month, then treats it like a new category for
   that month.
@@ -1079,8 +1207,18 @@ own dense rows only, so its value never changes after the lock.
 ### Writes
 
 `/replace` and `/update` copy the budget endpoints. The body key is `recurring`, a list of
-`{action, plannedIncomeId?, recurringIncome?}`, in place of `targets`. Each body has an
-`explanation`, and `/replace` takes an optional `override`.
+`{action, plannedIncomeId?, recurringIncome?, explanation?}`, in place of `targets`. Each body
+takes an optional `override`.
+
+- An entry that changes a stored value needs an `explanation` that is not blank, and its audit
+  entry uses it. An entry that changes nothing needs none. The handler applies the entries in order
+  to a copy of the state, to find which entries change a value. It does this before the first write.
+  A failure is a `400` with `entriesWithoutExplanation`, the index in `recurring` of each such
+  entry.
+- One edit of the user can be two entries, `SET` and `CLEAR_PIN`. Each entry changes a value, so
+  each entry needs an explanation.
+- The `/replace` body holds, for each recurring income with a carried value in the month: the
+  entries of the change of the user, or one unchanged `SET` with no explanation.
 
 - `SET` writes `recurringIncome`. With no `plannedIncomeId`, it creates a new recurring income from
   this month on.
@@ -1109,7 +1247,7 @@ leftToAssign(M) = plannedNetIncome(M) − totals.budgeted(M)
 
 `totals.budgeted` comes from the summary, so the two numbers use the same category membership.
 `GET /api/summary` returns `income: {plannedNetIncome, leftToAssign}`. `GET /api/budget/{YYYY-MM}`
-does not return it. The budget page fetches `GET /api/income/{YYYY-MM}`, and calculates the value
+does not return it. The Allocations page fetches `GET /api/income/{YYYY-MM}`, and calculates the value
 live from the form while the user types. The value never blocks a save, and no transaction changes
 it. The frontend shows it in a different colour when it is not `$0`.
 
@@ -1166,9 +1304,9 @@ historical record. Do not use it for "I no longer want to budget this". Deactiva
 Only an admin can do this. The handler checks the `budget-admin-{stage}` claim on each call. There
 is no `override` flag. The admin group alone gives the right.
 
-The frontend does not show the hard delete on the normal `CategoriesPage`. It sits behind a
-separate admin tools route. The app draws that route only when the JWT carries the
-`budget-admin-{stage}` claim.
+The Arrange mode of Allocations does not offer the hard delete. Only the Admin page does. The
+sidebar shows the Admin item only when the JWT carries the `budget-admin-{stage}` claim, and the
+Admin page shows "Admin only" to any other user.
 
 ### Pre-flight (dry run)
 
@@ -1188,7 +1326,7 @@ nothing:
 }
 ```
 
-The admin tools page makes the admin read this preview first. Only then does it permit the call
+The Admin page makes the admin read this preview first. Only then does it permit the call
 that destroys the data.
 
 ### Destructive call
@@ -1249,8 +1387,8 @@ and then hard delete a category that is empty. The present design makes that ste
 ## Admin Operating Model
 
 This section covers the whole experience of work as an admin. It shows how a person becomes an
-admin, how an admin turns admin mode on in the frontend, what each kind of change looks like in
-that mode, and what the admin tools page holds. For the API rules on the `override` flag and the
+admin, how an admin turns the override on in the frontend, what each kind of change looks like
+with it, and what the Admin page holds. For the API rules on the `override` flag and the
 JWT claim, see **Editability and the Admin Override > Admin override**, above.
 
 ### Bootstrap
@@ -1272,70 +1410,24 @@ the correct tool for it.
 
 ### Session model
 
-The app draws a toggle in the header **only when the JWT carries `budget-admin-{stage}`**. It has
-two states: Off, which is the default, and On.
+The app shows a **Use admin override** button **only when the JWT carries `budget-admin-{stage}`**.
+The button is in the "Locked month" banner of each page. The override has two states: Off, which is
+the default, and On. The pressed button says "Override on".
 
 - **It starts Off** on each page load, in each new tab, and after each sign-in. The state belongs
   to **one tab**. It lives in `useState` only. The app never puts it in `localStorage`, in
   `sessionStorage`, or in a cookie.
-- **It has no timeout.** The state holds until the user turns it off, closes the tab, or reloads
-  the page. The colours below are the safeguard.
+- **It lasts for one page and one month.** It goes off when the path changes, or when the month in
+  `?month=` changes. A change of `?view=` on Allocations keeps it, because the two modes are one
+  page.
 - One click turns it on, and one click turns it off. There is no second sign-in, and no confirm
   box. The friction belongs to each action instead.
 
 ### Visual treatment
 
-When admin mode is On:
-
-- A banner stays across the top of the window: `Admin mode active — your changes can bypass lock
-  and grace rules. [Turn off]`.
-- The banner uses a warning colour, amber or red.
-- The header and the navigation strip take the same colour. Admin mode is then clear on every page.
-- An **Admin tools** item appears in the navigation.
-
-When admin mode is Off, there is no banner, no colour on the header, and no admin tools item.
-
-The banner and the colour are the only guard against "I forgot that it was on". They are strong on
-purpose.
-
-### Per-action behavior under admin mode
-
-For each kind of change, this section shows three things: what the UI shows when admin mode is Off
-and the lock stops the action; what it shows when admin mode is On and the action can go ahead; and
-whether the app asks for an explanation.
-
-| Action | Off (locked context) | On (admin mode) | Explanation collected |
-|--------|---------------------|-----------------|----------------------|
-| `POST /api/budget/{YYYY-MM}/replace` on a locked month | Form is read-only; no Save button. | Form is editable. Save button reads "Save with override". | Yes — same `explanation` field the form requires for every `/replace`, written to the audit log with `override=true`. |
-| `POST /api/budget/{YYYY-MM}/update` on a locked month | Future-month controls hidden. | Future-month controls visible. Save button reads "Save with override". | Yes — same `explanation` field, written to the audit log with `override=true`. |
-| `POST /api/transactions` with date in locked month | "Save" disabled with tooltip explaining lock. | "Save" enabled, label reads "Save (override)". | No — transactions are not audited; no explanation field is shown. |
-| `POST /api/transactions/update` moving a row into/out of a locked month | "Save" disabled. | "Save" enabled, label reads "Save (override)". | No. |
-| `POST /api/transactions/delete` on a row in a locked month | "Delete" disabled. | "Delete" enabled, label reads "Delete (override)". | No. |
-| `POST /api/transactions/commit` with any locked-month rows | Locked rows surface as inline errors; Commit button disabled. | Locked rows become inline warnings (different color). A persistent header on the review screen reads: "Committing N rows in locked months: [Mar 2024, Apr 2024] via admin override." Commit button reads "Commit (override)". | No. |
-| `DELETE /api/categories/{id}` | Not reachable from any page. | Reachable only via Admin tools. Form on its own page; not gated by the session toggle. | Yes — typed-name confirmation + required explanation, written to the `CATEGORY_HARD_DELETE` audit entry. |
-
-A budget target needs an explanation, and a transaction does not. This difference follows directly
-from the audit scope. It is of no use to ask the user for a reason that the app then throws away.
-
-### Admin tools page
-
-The page sits at `/admin`. The app draws it only when the JWT carries `budget-admin-{stage}`. To
-open `/admin`, the toggle does **not** need to be On. Each admin tool carries its own safeguards —
-see **Hard delete semantics**.
-
-What the page holds at the start:
-
-- **Hard delete a category.** A list of every category, active and inactive. On a choice, the page
-  calls `GET /api/categories/{id}?deletion_preview=true`, and shows the counts. It also has a field
-  for the typed name, a field for the explanation, and a red "Permanently delete" button.
-
-Space for more tools later, but not in v1:
-
-- A button to densify the current month by hand.
-- The health of the cron job: the time of its last good run.
-- A query on the raw audit log, by user, by date range, and by action.
-
-### Stage isolation
+The pressed button, in the warn colour, shows that the override is on. It is on the page that the
+override applies to. The override ends at each change of page or month, so it cannot stay on by
+mistake.
 
 A user in `budget-admin-dev` is an admin in dev only. To make that user an admin in prod, someone
 must add them to `budget-admin-prod` as well. The server enforces this. The Lambda reads its
@@ -1343,8 +1435,8 @@ must add them to `budget-admin-prod` as well. The server enforces this. The Lamb
 JWT does not carry the group for that stage.
 
 The frontend builds the same group name from a stage value. The deploy puts that value into
-`config.json`. The admin toggle and the `/admin` route therefore appear only when the user holds
-the claim for that stage.
+`config.json`. The override button and the Admin item of the sidebar therefore appear only when
+the user holds the claim for that stage.
 
 ## Accounts for the Budget
 
@@ -1486,20 +1578,22 @@ fingerprint = sha256(accountId | transactionDate | amount | normalizedDescriptio
 }
 ```
 
-An **issue** blocks the commit. `missing_category` applies to a BUDGET_IMPACTING row with no known category,
-and to an OFF_BUDGET row with an unknown category. `locked_month` applies to a row in a LOCKED
-month. A **review reason** does not block the commit. It puts the row in the "Look at these first"
-list of the review screen.
+An **issue** blocks the commit. `missing_category` applies to a BUDGET_IMPACTING row with no
+category, and to each row with a category that does not exist or is deactivated. `locked_month`
+applies to a row in a LOCKED month. A **review reason** does not block the commit. It puts the row
+in the "For review" table of the Import page.
 
-A CSV row with too few columns, or an amount that is not a number, is **dropped with no error**.
-If no row is left, the upload returns `400`. If the LLM cannot find the three columns, the upload
-also returns `400`. The upload stores the date text of the bank as it is, and the year-month is
-its first 7 characters. A bank date format such as `03/15/2026` therefore gives a wrong year-month.
-This is a known limit.
+The upload changes the date of each row to `YYYY-MM-DD`. It reads the common bank formats, such as
+`03/15/2026`. A CSV row with too few columns, a date that the code cannot read, or an amount that is
+not a number, is **dropped with no error**. If no row is left, or the file has no data row, the
+upload returns `400` with the text "The file has no transactions" (`NO_ROWS_MESSAGE`). The Import
+page shows its empty state for that text. If the LLM cannot find the three columns, the upload also
+returns `400`. The fingerprint of a row uses the date text of the file, so a second import of an old
+file still finds the rows that the app saved before.
 
-The review screen shows three lists: the rows to look at first, the BUDGET_IMPACTING rows, and the
-OFF_BUDGET and SKIP rows. A duplicate row starts unselected. The user can change the budget treatment,
-the category, and the note of each row before the commit.
+The Import page shows five tables: "For review", "Budget", "Skip and Off-budget", "Already imported",
+and "Removed". A duplicate row goes to "Already imported", and the commit never sends it. The user can
+change the budget treatment, the category, and the note of each row before the commit.
 
 ### CSV commit semantics
 
@@ -1564,26 +1658,132 @@ the Budget and PlannedIncome tables.
 Every environment variable goes through `get_env_var()`. That function raises an error if the value
 is absent or blank.
 
-## Frontend (`budget/`)
+## Frontend (`web/personal-finance/`)
 
-React and TypeScript, built by Vite.
+React and TypeScript, built by Vite. The router is React Router 8 (`react-router`), as a data router
+(`createBrowserRouter`), because the leave guard needs `useBlocker`.
 
-The pages are `SummaryPage`, `BudgetPage`, `IncomePage`, `TransactionsPage`, `UploadPage`,
-`CategoriesPage`, `AuditLogPage`, `AdminToolsPage`, and `CallbackPage`. `IncomePage` shows the
-recurring incomes of a month in groups by income source, the one-time incomes, and the income sources.
-Each change of a recurring income applies "From this month on" (`SET`) or "This month only"
-(`SET_PIN`). In a dense month, the page sends each recurring income again in the `/replace` body.
-The summary page and the budget page show the shared `LeftToAssign` line at the top. The net worth record adds `AccountsPage` and
-`NetWorthEntryPage`. `App.tsx` holds the routes. `components/Layout.tsx` holds the navigation, with
-one list of links for the budget (`BUDGET_LINKS`) and one for the net worth record.
+- `App.tsx` builds the router from `app/routes.tsx`. `AdminProvider` wraps the router.
+- `app/AppShell.tsx` is the shell: the sidebar (`app/SidebarNav.tsx`) and the main area. The sidebar
+  footer holds the theme button, the email of the user, and "Sign out". The dev banner is a thin
+  strip above the shell, in dev only.
+- `app/theme.ts` stores the theme in `localStorage["chq-theme"]` and sets `data-theme` on `<html>`.
+  The default is light. `main.tsx` sets it before React renders.
+- `styles/tokens.css` holds each design value as a CSS custom property, for both themes.
+  `styles/base.css` holds the reset, the body font, and the focus ring. `styles/fonts.css` declares
+  Mioya, from `assets/fonts/mioya/`. Instrument Sans and Fraunces come from their `@fontsource-variable`
+  packages.
+- A component keeps its styles in a CSS Module next to it. `styles/type.module.css` holds the label
+  style and the figure style, and `styles/table.module.css` holds the table classes. A page never
+  writes a colour, a font, or a border value.
+
+The shared parts of the new pages:
+
+- `ui/` holds the primitives with no domain knowledge: `Button`, `IconButton`, `Icon`, `Field`,
+  `TextInput`, `Select`, `MoneyInput`, `MonthPicker`, `ChoiceTile`, `SegmentedControl`, `Switch`,
+  `Tag`, `Toggletip`, `Kpi`, `ProgressBar`, `EmptyState`, `InlineConfirm`, `ErrorNotice`,
+  `Pagination`, and `MoveButtons`.
+- `components/` holds the parts that know the domain: `PageHeader`, `MonthStepper`,
+  `MonthStateTag`, `LockedMonthBanner`, `SaveBar`, `LeaveDialog`, `Money`, and `CarryMarker` (the
+  pin or arrow icon before an amount: "This month only" or "Changes here, carries forward").
+- `features/` holds the new pages, one folder for each page. A pure `*.logic.ts` file next to the
+  page holds its rules. `features/summary/` is the Summary page. `features/allocations/` is the
+  Allocations page, with its two modes: Allocate (`AllocateView`) and Arrange (`ArrangeView`).
+  `features/shared/groupCategories.ts` puts category rows into their groups, in the order of the
+  groups and of the categories, and `features/shared/carryMarker.ts` holds the rule for the marker.
+- `hooks/` holds `useAsyncData` (the data of a page), `useDraftMap` (a draft for each changed row),
+  `useSavedFlash` (the "Saved …" message), `useLeaveGuard` (the question before the user leaves a
+  page with unsaved work), and `useMonthParam`.
+- In dev, `/kit` shows each shared part in each state, in both themes. The sidebar has a "UI kit"
+  link in dev only.
+
+The unit tests use Vitest. They test only pure modules, such as `format.ts`, `hooks/draftMap.ts`,
+and the `*.logic.ts` files.
+Run `npm test` from `web/personal-finance/`.
+
+The routes:
+
+| Path | Page |
+|---|---|
+| `/` | Summary |
+| `/allocations` | Allocations, Allocate mode |
+| `/allocations?view=arrange` | Allocations, Arrange mode |
+| `/income` | Income |
+| `/transactions` | Transactions |
+| `/transactions/import` | Import CSV |
+| `/net-worth` | Net Worth |
+| `/net-worth/record` | Record month |
+| `/accounts` | Accounts |
+| `/household` | Household |
+| `/audit-log`, `/admin`, `/callback` | Audit log, Admin tools, the sign-in callback |
+
+The old paths `/budget`, `/categories`, and `/upload` redirect to the new paths. Summary,
+Allocations, Income, Transactions, and Record month read the month from `?month=YYYY-MM`
+(`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
+between Summary, Allocations, and Income keep the month.
+
+Each page is in `features/`. `app/CallbackPage.tsx` handles the sign-in. It and
+`app/ConfigError.tsx`, the screen when `config.json` does not load, are outside the app shell. In
+dev mode, `components/DevBanner` and `components/DevSimulationInfoModal` control and explain the
+simulated date.
+
+`features/household/` is the Household page. It lists each person, with the birth month, the
+income sources, and the accounts of the person. Inactive accounts and deactivated sources count,
+because the server refuses the delete of a person who owns anything. The adds, the edits, and the
+removes collect in a draft, and the save bar saves them. `household.logic.ts` makes the save steps:
+the deletes, then the changes, then the new people.
+
+`features/accounts/` is the Accounts page. It shows two tables, Assets and Liabilities, with an edit
+panel under the row in edit. Each change goes into a draft: a field edit, a new account, a
+deactivation, a reactivation, or a move. `accounts.logic.ts` compares the draft with the server
+list and makes the save steps: the creates, the updates, the deactivations and reactivations, then
+one reorder request with every account. A create is two requests, because the create route takes
+no cash flow role and no last four. The page puts the new id into the draft after the first
+request, so a second Save never creates the account again.
+
+`features/networth/` is the Net Worth page. It reads the history, the profiles, and the month view
+of the newest month. It shows the KPIs of the newest month, a line chart and a table for the range
+(12M, 3Y, or All), and the assets of the newest month by class. `networth.logic.ts` holds the rules.
+"Invested" is the total assets minus the real estate accounts that count in net worth. The class
+values use the carried value of a class with no stored value. "Change this year" compares with
+December of the year before, or with the first month of the year when that December has no record.
+The chart axis uses steps of 1, 2, 2.5, 5, or 10 times a power of ten, and does not have to include
+zero. A month with no record is not in the chart or the table.
+
+`features/record-month/` is the Record month page, at `/net-worth/record?month=`. It shows each class of
+each account in the month view, with the carried value of an earlier month. A stored value shows in
+its input. An empty input shows the carried value in grey, and Save sends that value. This also
+applies to an input that the user empties. One save sends each class of each account: the typed
+value, or else the stored value, or else the carried value. A class with none of them is not in the
+request. `recordMonth.logic.ts` holds the rules.
+
+`features/income/` is the Income page. It shows a card for each income source, with the recurring
+incomes of the month, and the one-time incomes of the month. A change of a recurring income is a
+pending change in the save bar. It applies "From this month on" (`SET`) or "This month only"
+(`SET_PIN`). In a dense month, the save sends each recurring income again in the `/replace` body.
+The income sources and the one-time incomes save at once. A source whose incomes have pending
+changes cannot be deactivated until the user saves or discards them. `income.logic.ts` holds the
+rules. `components/OwnerTiles` and `components/DeductionRows` are the owner tiles and the deduction
+rows of its forms, and `features/shared/ownersText.ts` makes the owners text, such as "Joint".
+
+`features/transactions/` is the Transactions page. The month comes from a select in the filter bar,
+and all the other filters work in the browser. The add form and the edit row share one form, and
+each change saves at once with only the changed fields. A new date can move a row to a different
+month. `components/TypeTiles` and `components/CategorySelect` are the type tiles and the category
+select of its form. The main area of Transactions and Import CSV is 1220px wide, for their tables.
+
+`features/import/` is the Import CSV page. It has three steps: Upload, Review, and Done. The review
+puts each row in one of five tables: "For review", "Budget", "Skip and Off-budget", "Already
+imported", and "Removed". `import.logic.ts` gives each row at most one flag, from the issues and the
+review reasons of the server. A row stays in "For review" until the user accepts or removes it. A
+409 from the commit uses the index of a row in the sent list, and the page maps it back to the row.
+The commit bar is the `SaveBar` with its own texts.
 
 `types.ts` holds the response types. `parsers.ts` checks each response at run time before the
 page uses it, so a new field in a response needs a change in both files.
 
 The shared parts are `auth.ts`, which holds the PKCE flow and permits one token request at a time,
-and `api.ts`, which holds the typed wrappers. The shared components are `MonthPicker`,
-`LoadingOverlay`, `StatusMessage`, `DevBanner`, and `AdminBanner`. `AdminBanner` is the banner that
-stays on the screen while admin mode is on.
+and `api.ts`, which holds the typed wrappers.
 
 The CDK stack sends the build output to S3 with a `BucketDeployment`. That step also writes a
 `config.json` beside it, which holds the Cognito domain, the client ID, and the stage. One bundle
@@ -1604,9 +1804,16 @@ them" and "Clear the later values". It reports success only after the user choos
 
 ### Audit log page
 
-`AuditLogPage` calls `GET /api/audit-log?limit=N`. The user sets `N` in the UI. The default is
-`10`, and the server permits no more than `200`. The page shows the most recent entries, and it
-shows the `override` flag on each one.
+`features/audit-log/AuditLogPage` calls `GET /api/audit-log?limit=N`. The user sets `N` in the UI.
+The default is `10`. The server refuses a limit that is not a whole number from 1 to 200 with a
+`400`. The page shows the most recent entries, and it marks each entry that the admin override made.
+
+### Admin page
+
+`features/admin/AdminPage` holds the hard delete of a category, for a budget-admin user only. It
+shows the deletion preview, asks for the exact name of the category and an explanation, and asks
+again before the delete. The server needs `confirm: true`, the exact name, and an explanation of at
+most 1,000 characters.
 
 ## Testing
 
@@ -1620,6 +1827,9 @@ The Python unit tests are in `lambda/tests/`. These files hold the budget tests:
 `uv run pytest` from `lambda/`.
 
 The CDK tests are in `infra/test/`. Run `npm test` from `infra/`.
+
+The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`. Run `npm test` from
+`web/personal-finance/`.
 
 ## Key Design Decisions
 
@@ -1690,7 +1900,7 @@ The CDK tests are in `infra/test/`. Run `npm test` from `infra/`.
   category should never have existed". It deletes every Budget row and every Transaction in all
   year-months, including the locked ones. It writes a `CATEGORY_HARD_DELETE` audit entry, and it
   breaks Spec 2 for that category on purpose. It needs the `budget-admin-{stage}` group claim and a
-  typed name, and it sits behind the admin tools route. The normal categories page cannot reach it.
+  typed name, and only the Admin page offers it. Allocations cannot reach it.
 - **The server computes editability** — The app works out the lock state and the grace state from
   ET, on each request that changes data. A client can therefore never make the backend write to a
   locked month. The `budget-admin-{stage}` group claim is the only way to get an override, and the

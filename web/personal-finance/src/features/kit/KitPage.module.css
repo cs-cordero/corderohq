@@ -1,0 +1,131 @@
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+}
+
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.sectionTitle {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 400;
+}
+
+.note {
+    margin: 0;
+    color: var(--muted);
+}
+
+/* The light panel and the dark panel side by side. They stack on a narrow screen. */
+.themes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
+    gap: 16px;
+}
+
+/* A panel with `data-theme` sets its own colours, because the tokens change on the panel. The token
+   rule of the theme also sets `color-scheme`. */
+.panel {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    min-width: 0;
+    padding: 20px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+}
+
+.specimen {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* The items line up at the top, so that the labels and the controls of each field line up. A problem line
+   or a value under a control then goes down, and does not push the field up. */
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.full {
+    display: flex;
+    flex: 1 1 100%;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--soft);
+}
+
+.readout {
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+/* The scope choice keeps a form width in a row of the gallery. */
+.scope {
+    flex: 0 1 420px;
+}
+
+.figureWithTip {
+    display: inline-flex;
+    align-items: center;
+}
+
+.labelWithTip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.progress {
+    display: flex;
+    flex: 1 1 100%;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.progressFigure {
+    color: var(--ink);
+}
+
+.rowBar {
+    width: 60px;
+}
+
+/* The save bar is sticky on a page. In the gallery it stays in the flow. */
+.staticBar {
+    position: static;
+}
+
+.demo {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.demoControls {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.amountInput {
+    width: 126px;
+}

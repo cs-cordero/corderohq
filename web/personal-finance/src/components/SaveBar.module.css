@@ -1,0 +1,71 @@
+/* The bar has the ink colour as its background, so its text uses `--bg`. */
+.bar {
+    position: sticky;
+    bottom: 16px;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 24px;
+    padding: 12px 12px 12px 20px;
+    background: var(--ink);
+    color: var(--bg);
+    box-shadow: 0 10px 30px rgb(14 17 22 / 22%);
+}
+
+.summary {
+    display: flex;
+    flex: 1 1 320px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 14px;
+}
+
+.count {
+    font-weight: 600;
+}
+
+.status {
+    font-size: var(--text-small);
+    opacity: 0.8;
+}
+
+.error {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    opacity: 1;
+}
+
+.buttons {
+    display: flex;
+    gap: 8px;
+}
+
+.discard {
+    height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--muted);
+    background: transparent;
+    color: var(--bg);
+    font-size: var(--text-small);
+    cursor: pointer;
+}
+
+.discard:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.saved {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    font-weight: 600;
+}
+
+.savedIcon {
+    color: var(--save);
+}

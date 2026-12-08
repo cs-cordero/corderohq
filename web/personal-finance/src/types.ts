@@ -26,6 +26,9 @@ export interface Category {
     // string or 0. The UI then does not fail on an old row.
     groupId: string;
     orderInGroup: number;
+    // The month (YYYY-MM) of the deactivation of an inactive category. A category that was
+    // inactive before the app stored this month has none.
+    deactivatedYearMonth?: string;
 }
 
 export interface DeactivateResult {
@@ -64,6 +67,14 @@ export interface BudgetTarget {
 
 // How a change applies: from this month on (the carried value), or to this month only (the pinned value).
 export type ChangeScope = "FORWARD" | "THIS_MONTH";
+
+// A later month that holds its own carried amount for a category. A change from an earlier month on
+// stops at it.
+export interface LaterBudgetChange {
+    categoryId: string;
+    yearMonth: string;
+    carriedAmount: number;
+}
 
 export interface BudgetUpdateResult {
     targets: BudgetTarget[];
@@ -172,7 +183,6 @@ export interface ParsedTransaction {
     pairWith: PairWith;
     fingerprint: string;
     duplicate: boolean; // the table holds this row already
-    note?: string; // set on the review screen only
 }
 
 // A closed set, so that the UI can show something different for each issue. If you add an
@@ -319,11 +329,13 @@ export interface IncomeMonth {
 }
 
 // One change in the body of the income `/replace` or `/update`.
-export type RecurringIncomeChange =
+// A row that changes a stored value needs an `explanation`. A row that changes nothing needs none.
+export type RecurringIncomeChange = (
     | { action: "SET"; plannedIncomeId?: string; recurringIncome: RecurringIncome }
     | { action: "CLEAR"; plannedIncomeId: string }
     | { action: "SET_PIN"; plannedIncomeId: string; recurringIncome: RecurringIncome }
-    | { action: "CLEAR_PIN"; plannedIncomeId: string };
+    | { action: "CLEAR_PIN"; plannedIncomeId: string }
+) & { explanation?: string };
 
 export interface IncomeUpdateResult {
     incomePlan: IncomeMonth;
@@ -380,6 +392,11 @@ export interface Account {
     cashFlowRole?: CashFlowRole;
     // The last four digits of the account numbers, which the CSV import looks for in a description.
     accountNumberLastFour?: string[];
+    // The last month (YYYY-MM) in which an inactive account counts. An account that was inactive
+    // before the app stored this month has none.
+    deactivatedYearMonth?: string;
+    // A map from each asset class that the account no longer holds to the last month in which it counts.
+    removedAssetClasses?: Record<string, string>;
     createdAt: string;
     updatedAt: string;
 }
@@ -388,10 +405,10 @@ export const CASH_FLOW_ROLES = ["SPENDING", "HOLDING", "EXTERNAL", "NON_CASH"] a
 export type CashFlowRole = (typeof CASH_FLOW_ROLES)[number];
 
 export const CASH_FLOW_ROLE_LABELS: Record<CashFlowRole, string> = {
-    SPENDING: "Spending (checking, credit card)",
-    HOLDING: "Holding (savings, brokerage, retirement, 529)",
-    EXTERNAL: "External (mortgage, loan)",
-    NON_CASH: "Non-cash (house, car)",
+    SPENDING: "Spending",
+    HOLDING: "Holding",
+    EXTERNAL: "External",
+    NON_CASH: "Non-Cash",
 };
 
 // The same defaults as get_cash_flow_role() in lambda/src/corderohq/aws/dynamodb/account.py.
@@ -544,9 +561,9 @@ export const ACCOUNT_TYPE_LABELS: Record<string, string> = {
 
 export const ASSET_CLASS_LABELS: Record<string, string> = {
     cash: "Cash",
-    us_equity_large_cap: "US Equity Large Cap",
-    us_equity_small_cap: "US Equity Small Cap",
-    intl_equity: "International Equity",
+    us_equity_large_cap: "US Large Cap",
+    us_equity_small_cap: "US Small Cap",
+    intl_equity: "International",
     bonds: "Bonds",
     fixed_income: "Fixed Income",
     real_estate: "Real Estate",

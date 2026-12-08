@@ -1,0 +1,76 @@
+.tip {
+    position: relative;
+    display: inline-block;
+    vertical-align: -2px;
+}
+
+.summary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    min-height: 22px;
+    margin: -4px 0;
+    list-style: none;
+    cursor: pointer;
+}
+
+.summary::-webkit-details-marker {
+    display: none;
+}
+
+.summary::marker {
+    content: "";
+}
+
+.bubble {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 6px);
+    width: max-content;
+    max-width: 240px;
+    padding: 8px 10px;
+    background: var(--ink);
+    color: var(--bg);
+    font-family: var(--font-body);
+    font-size: var(--text-small);
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1.4;
+    text-align: left;
+    text-transform: none;
+    white-space: normal;
+}
+
+.left {
+    left: -4px;
+}
+
+.right {
+    right: -4px;
+}
+
+.info {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border: 1px solid currentColor;
+    font:
+        italic 600 10px/1 Georgia,
+        serif;
+}
+
+/* On a touch screen, the "i" mark takes taps in an area of 44 × 44px. The visible mark stays small. */
+@media (pointer: coarse) {
+    .summary {
+        position: relative;
+    }
+
+    .summary::after {
+        content: "";
+        position: absolute;
+        inset: -11px;
+    }
+}

@@ -1,0 +1,63 @@
+/* The frame is a size container, so that the columns follow the width of the row, not of the screen. */
+.frame {
+    container: kpi-row / inline-size;
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--line);
+}
+
+/* All the KPIs on one row. `--kpi-count` is the number of KPIs. A KPI needs about 200px. */
+.row {
+    display: grid;
+    grid-template-columns: repeat(var(--kpi-count), minmax(0, 1fr));
+}
+
+/* Four KPIs go to 2 × 2. Each other count goes to one column. */
+@container kpi-row (max-width: 799px) {
+    .row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .row[data-count="4"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container kpi-row (max-width: 399px) {
+    .row[data-count="4"] {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* The KPI is a size container, so that the figure can use the `cqi` unit. */
+.kpi {
+    container-type: inline-size;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 18px 20px 20px 0;
+}
+
+.label {
+    display: flex;
+    align-items: center;
+}
+
+.tip {
+    margin-left: 6px;
+}
+
+.value {
+    font-size: min(var(--kpi), 12cqi);
+    font-weight: 600;
+}
+
+/* A `<Money>` inside takes the size and the weight of the KPI. */
+.kpi .value > * {
+    font-weight: inherit;
+    font-size: inherit;
+}
+
+.warn {
+    color: var(--warn);
+}

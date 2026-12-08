@@ -1,6 +1,8 @@
 import json
 import os
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -20,10 +22,11 @@ os.environ.setdefault("STAGE", "test")
 
 from corderohq.accounts import AccountType, CreateAccountArgs, FixedClassAccount
 from corderohq.aws.dynamodb import BudgetTargetAmounts
+from corderohq.budget.csv_import import assign_fingerprints
 from corderohq.budget.transaction_args import UpdateTransactionArgs
 from corderohq.budget.treatment import BudgetTreatment, Classification
 from corderohq.common import Keep, SetTo
-from corderohq.personal_finance_handler import handler
+from corderohq.personal_finance_handler import NO_ROWS_MESSAGE, handler
 
 # Stable "now" used across editability-sensitive tests: June 15, 2026 noon UTC.
 # Relative to this:
@@ -34,6 +37,20 @@ from corderohq.personal_finance_handler import handler
 _FROZEN_NOW = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
 
 _EDITABLE_MONTH = "2026-06"
+
+
+@pytest.fixture(autouse=True)
+def _known_categories() -> Iterator[MagicMock]:
+    """Make each category id known and active, so that the transaction routes pass their category check.
+
+    A test that patches `_CATEGORY_TABLE` itself gets its own mock instead.
+    """
+
+    with patch("corderohq.personal_finance_handler._CATEGORY_TABLE") as mock_ct:
+        mock_ct.get_category_by_id.side_effect = lambda category_id: {"categoryId": category_id, "active": True}
+        yield mock_ct
+
+
 _LOCKED_MONTH = "2026-03"
 
 
@@ -83,6 +100,34 @@ def _make_event(
     return event
 
 
+# Three movable groups and one system group, for the reorder checks.
+_GROUPS = [
+    {"groupId": "g1", "name": "Essentials", "order": 0, "system": False},
+    {"groupId": "g2", "name": "Wants", "order": 1, "system": False},
+    {"groupId": "g3", "name": "Savings", "order": 2, "system": False},
+    {"groupId": "g-sys", "name": "Unassigned", "order": 3, "system": True},
+]
+
+# Group g1 holds c1, c2, and the inactive c3. c4 is in g2.
+_CATEGORIES = [
+    {"categoryId": "c1", "name": "Rent", "groupId": "g1", "active": True},
+    {"categoryId": "c2", "name": "Power", "groupId": "g1", "active": True},
+    {"categoryId": "c3", "name": "Phone", "groupId": "g1", "active": False},
+    {"categoryId": "c4", "name": "Games", "groupId": "g2", "active": True},
+]
+
+
+class TestRequestBody:
+    @pytest.mark.parametrize("raw", ["{not json", "[1, 2]", "5"])
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    def test_a_body_that_is_not_a_json_object_gets_a_400(self, mock_cg: MagicMock, raw: str) -> None:
+        event = _make_event("POST", "/api/category-groups")
+        event["body"] = raw
+        result = handler(event, None)
+        assert result["statusCode"] == 400
+        mock_cg.create_category_group.assert_not_called()
+
+
 class TestGetCategories:
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_returns_categories(self, mock_ct: MagicMock) -> None:
@@ -95,6 +140,28 @@ class TestGetCategories:
 
 
 class TestPostCategory:
+    @pytest.mark.parametrize(
+        ("body", "message"),
+        [
+            ({"name": 123, "groupId": "g1"}, "name is required"),
+            ({"name": "  ", "groupId": "g1"}, "name is required"),
+            ({"name": "x" * 101, "groupId": "g1"}, "name must be at most 100 characters"),
+            ({"name": "Pets", "groupId": "g1", "initialTarget": True}, "initialTarget must be"),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    def test_rejects_a_bad_body(
+        self, mock_ct: MagicMock, mock_cg: MagicMock, mock_bt: MagicMock, body: dict[str, object], message: str
+    ) -> None:
+        mock_cg.get_category_group_by_id.return_value = {"groupId": "g1", "name": "Essentials"}
+        result = handler(_make_event("POST", "/api/categories", body=body), None)
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        mock_ct.create_category.assert_not_called()
+        mock_bt.set_single_budget_target.assert_not_called()
+
     @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
@@ -253,6 +320,13 @@ class TestPutCategory:
         result = handler(_make_event("PUT", "/api/categories/cat1", body={"name": "New"}), None)
         assert result["statusCode"] == 404
 
+    @pytest.mark.parametrize("name", [123, "", "   ", "x" * 101])
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    def test_rejects_a_bad_name(self, mock_ct: MagicMock, name: object) -> None:
+        result = handler(_make_event("PUT", "/api/categories/cat1", body={"name": name}), None)
+        assert result["statusCode"] == 400
+        mock_ct.update_category.assert_not_called()
+
 
 class TestCategoryGroupEndpoints:
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
@@ -273,13 +347,50 @@ class TestCategoryGroupEndpoints:
 
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
     def test_reorder_groups(self, mock_cg: MagicMock) -> None:
-        mock_cg.get_all_category_groups.return_value = []
+        mock_cg.get_all_category_groups.return_value = _GROUPS
         result = handler(
             _make_event("POST", "/api/category-groups/reorder", body={"order": ["g3", "g1", "g2"]}),
             None,
         )
         assert result["statusCode"] == 200
         mock_cg.reorder.assert_called_once_with(["g3", "g1", "g2"])
+
+    @pytest.mark.parametrize(
+        "order",
+        [
+            ["g3", "g1", "g2", "g-new"],  # an unknown id would create a group
+            ["g3", "g1"],  # a group is missing
+            ["g3", "g1", "g2", "g1"],  # a group comes twice
+            ["g3", "g1", "g2", "g-sys"],  # a system group is never in the list
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    def test_reorder_groups_rejects_a_bad_list(self, mock_cg: MagicMock, order: list[str]) -> None:
+        mock_cg.get_all_category_groups.return_value = _GROUPS
+        result = handler(_make_event("POST", "/api/category-groups/reorder", body={"order": order}), None)
+        assert result["statusCode"] == 400
+        mock_cg.reorder.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("body", "message"),
+        [
+            ({"name": 123}, "name is required"),
+            ({"name": "   "}, "name is required"),
+            ({"name": "x" * 101}, "name must be at most 100 characters"),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    def test_create_and_rename_group_reject_a_bad_name(
+        self, mock_cg: MagicMock, body: dict[str, object], message: str
+    ) -> None:
+        mock_cg.get_category_group_by_id.return_value = {"groupId": "g1", "name": "Essentials"}
+        created = handler(_make_event("POST", "/api/category-groups", body=body), None)
+        renamed = handler(_make_event("PUT", "/api/category-groups/g1", body=body), None)
+        for result in (created, renamed):
+            assert result["statusCode"] == 400
+            assert message in result["body"]
+        mock_cg.create_category_group.assert_not_called()
+        mock_cg.update_category_group.assert_not_called()
 
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
@@ -346,17 +457,38 @@ class TestCategoryGroupEndpoints:
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
     def test_reorder_categories(self, mock_cg: MagicMock, mock_ct: MagicMock) -> None:
         mock_cg.get_category_group_by_id.return_value = {"groupId": "g1", "name": "Essentials"}
-        mock_ct.get_all_categories.return_value = []
+        mock_ct.get_all_categories.return_value = _CATEGORIES
+        # c3 is inactive, and it must be in the list. c4 comes from another group and moves to g1.
+        order = ["c2", "c3", "c1", "c4"]
         result = handler(
-            _make_event(
-                "POST",
-                "/api/categories/reorder",
-                body={"groupId": "g1", "order": ["c2", "c1"]},
-            ),
+            _make_event("POST", "/api/categories/reorder", body={"groupId": "g1", "order": order}),
             None,
         )
         assert result["statusCode"] == 200
-        mock_ct.reorder_in_group.assert_called_once_with("g1", ["c2", "c1"])
+        mock_ct.reorder_in_group.assert_called_once_with("g1", order)
+
+    @pytest.mark.parametrize(
+        ("order", "message"),
+        [
+            (["c2", "c3", "c1", "c-new"], "unknown categoryId"),
+            (["c2", "c1"], "each category of the group"),
+            (["c2", "c3", "c1", "c1"], "must not repeat"),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    def test_reorder_categories_rejects_a_bad_list(
+        self, mock_cg: MagicMock, mock_ct: MagicMock, order: list[str], message: str
+    ) -> None:
+        mock_cg.get_category_group_by_id.return_value = {"groupId": "g1", "name": "Essentials"}
+        mock_ct.get_all_categories.return_value = _CATEGORIES
+        result = handler(
+            _make_event("POST", "/api/categories/reorder", body={"groupId": "g1", "order": order}),
+            None,
+        )
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        mock_ct.reorder_in_group.assert_not_called()
 
 
 class TestDeactivateCategory:
@@ -372,7 +504,7 @@ class TestDeactivateCategory:
         assert result["statusCode"] == 200
         body = json.loads(result["body"])
         assert body["affectedMonths"] == []
-        mock_ct.deactivate.assert_called_once_with("cat1")
+        mock_ct.deactivate.assert_called_once_with("cat1", _EDITABLE_MONTH)
 
     @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
@@ -427,13 +559,33 @@ class TestDeactivateCategory:
         # The future rows are deleted from the Budget table.
         assert mock_bt.delete_single_budget_target.call_count == 2
         # Category is then deactivated last.
-        mock_ct.deactivate.assert_called_once_with("cat1")
+        mock_ct.deactivate.assert_called_once_with("cat1", _EDITABLE_MONTH)
 
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_returns_404_when_category_not_found(self, mock_ct: MagicMock) -> None:
         mock_ct.get_category_by_id.return_value = None
         result = handler(_make_event("POST", "/api/categories/nope/deactivate", body={}), None)
         assert result["statusCode"] == 404
+
+    @pytest.mark.parametrize(
+        ("body", "message"),
+        [
+            ({"confirm": "yes"}, "confirm must be true or false"),
+            ({"confirm": True, "explanation": 5}, "explanation must be a string"),
+            ({"confirm": True, "explanation": "x" * 1001}, "explanation must be at most 1000 characters"),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    def test_rejects_a_bad_body(
+        self, mock_ct: MagicMock, mock_bt: MagicMock, body: dict[str, object], message: str
+    ) -> None:
+        mock_ct.get_category_by_id.return_value = {"categoryId": "cat1", "name": "Groceries", "active": True}
+        result = handler(_make_event("POST", "/api/categories/cat1/deactivate", body=body), None)
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        mock_ct.deactivate.assert_not_called()
+        mock_bt.delete_single_budget_target.assert_not_called()
 
 
 _ADMIN_GROUP_FOR_HARD_DELETE = "budget-admin-test"
@@ -476,6 +628,21 @@ class TestHardDeleteCategory:
             None,
         )
         assert result["statusCode"] == 400
+
+    @pytest.mark.parametrize("explanation", [5, "   ", "x" * 1001])
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    def test_bad_explanation_returns_400(self, mock_ct: MagicMock, explanation: object) -> None:
+        result = handler(
+            _make_event(
+                "DELETE",
+                "/api/categories/cat1",
+                body={"confirm": True, "confirmName": "Groceries", "explanation": explanation},
+                groups=[_ADMIN_GROUP_FOR_HARD_DELETE],
+            ),
+            None,
+        )
+        assert result["statusCode"] == 400
+        mock_ct.delete_category.assert_not_called()
 
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
@@ -650,6 +817,30 @@ _FUTURE_MONTH = "2026-09"
 
 
 class TestPostBudgetReplace:
+    @pytest.mark.parametrize(
+        ("target", "message"),
+        [
+            ({"categoryId": "cat1", "carriedAmount": -1}, "carriedAmount must be an integer of 0 or more"),
+            (
+                {"categoryId": "cat1", "carriedAmount": 500, "pinnedAmount": -1},
+                "pinnedAmount must be an integer of 0 or more",
+            ),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_rejects_a_negative_amount(
+        self, mock_bt: MagicMock, mock_audit: MagicMock, target: dict[str, object], message: str
+    ) -> None:
+        body = {"targets": [{**target, "explanation": "Less"}]}
+
+        result = handler(_make_event("POST", f"/api/budget/{_EDITABLE_MONTH}/replace", body=body), None)
+
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        mock_bt.set_all_budget_targets.assert_not_called()
+        mock_audit.write_entry.assert_not_called()
+
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
     @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
@@ -666,8 +857,7 @@ class TestPostBudgetReplace:
                 "POST",
                 f"/api/budget/{_EDITABLE_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Initial budget setup",
+                    "targets": [{"categoryId": "cat1", "carriedAmount": 500, "explanation": "Initial budget setup"}],
                 },
             ),
             None,
@@ -697,8 +887,7 @@ class TestPostBudgetReplace:
                 "POST",
                 f"/api/budget/{_EDITABLE_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 750}],
-                    "explanation": "Bumping grocery target",
+                    "targets": [{"categoryId": "cat1", "carriedAmount": 750, "explanation": "Bumping grocery target"}],
                 },
             ),
             None,
@@ -726,8 +915,7 @@ class TestPostBudgetReplace:
                 "POST",
                 f"/api/budget/{_EDITABLE_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "No-op resubmit",
+                    "targets": [{"categoryId": "cat1", "carriedAmount": 500, "explanation": "No-op resubmit"}],
                 },
             ),
             None,
@@ -749,8 +937,7 @@ class TestPostBudgetReplace:
                 "POST",
                 f"/api/budget/{_EDITABLE_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 600}],
-                    "explanation": "Forgot cat2",
+                    "targets": [{"categoryId": "cat1", "carriedAmount": 600, "explanation": "Forgot cat2"}],
                 },
             ),
             None,
@@ -776,8 +963,13 @@ class TestPostBudgetReplace:
                 "POST",
                 f"/api/budget/{_EDITABLE_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Missing cat2 which has a transaction",
+                    "targets": [
+                        {
+                            "categoryId": "cat1",
+                            "carriedAmount": 500,
+                            "explanation": "Missing cat2 which has a transaction",
+                        }
+                    ],
                 },
             ),
             None,
@@ -806,8 +998,13 @@ class TestPostBudgetReplace:
                 "POST",
                 f"/api/budget/{_EDITABLE_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "cat2 only has a $0 transaction so it's not required",
+                    "targets": [
+                        {
+                            "categoryId": "cat1",
+                            "carriedAmount": 500,
+                            "explanation": "cat2 only has a $0 transaction so it's not required",
+                        }
+                    ],
                 },
             ),
             None,
@@ -821,8 +1018,13 @@ class TestPostBudgetReplace:
                 "POST",
                 f"/api/budget/{_FUTURE_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Trying to use replace for a future month",
+                    "targets": [
+                        {
+                            "categoryId": "cat1",
+                            "carriedAmount": 500,
+                            "explanation": "Trying to use replace for a future month",
+                        }
+                    ],
                 },
             ),
             None,
@@ -832,19 +1034,118 @@ class TestPostBudgetReplace:
         assert body["yearMonth"] == _FUTURE_MONTH
         assert "use /update" in body["error"]
 
-    def test_returns_400_when_explanation_missing(self) -> None:
-        result = handler(
-            _make_event(
-                "POST",
-                f"/api/budget/{_EDITABLE_MONTH}/replace",
-                body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                },
-            ),
-            None,
-        )
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_each_changed_target_needs_an_explanation(
+        self, mock_bt: MagicMock, mock_audit: MagicMock, mock_tt: MagicMock
+    ) -> None:
+        mock_bt.get_budget_targets.return_value = [
+            {"categoryId": "cat1", "carriedAmount": 500},
+            {"categoryId": "cat2", "carriedAmount": 100},
+            {"categoryId": "cat3", "carriedAmount": 300},
+        ]
+        mock_tt.list_transactions_for_month.return_value = []
+        body = {
+            "targets": [
+                {"categoryId": "cat1", "carriedAmount": 600},
+                {"categoryId": "cat2", "carriedAmount": 100},
+                {"categoryId": "cat3", "carriedAmount": 400, "explanation": "   "},
+            ],
+        }
+
+        result = handler(_make_event("POST", f"/api/budget/{_EDITABLE_MONTH}/replace", body=body), None)
+
         assert result["statusCode"] == 400
-        assert "explanation" in result["body"]
+        response = json.loads(result["body"])
+        assert response["entriesWithoutExplanation"] == [0, 2]
+        assert "targets[0], targets[2]" in response["error"]
+        mock_bt.set_all_budget_targets.assert_not_called()
+        mock_audit.write_entry.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_each_audit_entry_uses_the_explanation_of_its_target(
+        self, mock_bt: MagicMock, mock_audit: MagicMock, mock_tt: MagicMock
+    ) -> None:
+        mock_bt.get_budget_targets.return_value = [
+            {"categoryId": "cat1", "carriedAmount": 500},
+            {"categoryId": "cat2", "carriedAmount": 100},
+            {"categoryId": "cat3", "carriedAmount": 300},
+        ]
+        mock_bt.set_all_budget_targets.return_value = []
+        mock_tt.list_transactions_for_month.return_value = []
+        body = {
+            "targets": [
+                {"categoryId": "cat1", "carriedAmount": 600, "explanation": "More food"},
+                {"categoryId": "cat2", "carriedAmount": 100},
+                {"categoryId": "cat3", "carriedAmount": 200, "pinnedAmount": 250, "explanation": "Less fuel"},
+            ],
+        }
+
+        result = handler(_make_event("POST", f"/api/budget/{_EDITABLE_MONTH}/replace", body=body), None)
+
+        assert result["statusCode"] == 200
+        entries = [
+            (call.kwargs["category_id"], call.kwargs["action"], call.kwargs["explanation"])
+            for call in mock_audit.write_entry.call_args_list
+        ]
+        assert entries == [
+            ("cat1", "UPDATE", "More food"),
+            ("cat3", "UPDATE", "Less fuel"),
+            ("cat3", "PIN", "Less fuel"),
+        ]
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_the_server_ignores_an_explanation_in_the_body(
+        self, mock_bt: MagicMock, mock_audit: MagicMock, mock_tt: MagicMock
+    ) -> None:
+        mock_bt.get_budget_targets.return_value = [{"categoryId": "cat1", "carriedAmount": 500}]
+        mock_tt.list_transactions_for_month.return_value = []
+        body = {"targets": [{"categoryId": "cat1", "carriedAmount": 600}], "explanation": "In the body"}
+
+        result = handler(_make_event("POST", f"/api/budget/{_EDITABLE_MONTH}/replace", body=body), None)
+
+        assert result["statusCode"] == 400
+        mock_bt.set_all_budget_targets.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_a_target_with_no_stored_row_needs_an_explanation(
+        self, mock_bt: MagicMock, mock_audit: MagicMock, mock_tt: MagicMock
+    ) -> None:
+        # cat2 has a transaction and no row. The body must hold it, and its new row is a change.
+        mock_bt.get_budget_targets.return_value = [{"categoryId": "cat1", "carriedAmount": 500}]
+        mock_tt.list_transactions_for_month.return_value = [{"categoryId": "cat2", "amount": 5_000_000}]
+        body = {"targets": [{"categoryId": "cat1", "carriedAmount": 500}, {"categoryId": "cat2", "carriedAmount": 0}]}
+
+        result = handler(_make_event("POST", f"/api/budget/{_EDITABLE_MONTH}/replace", body=body), None)
+
+        assert result["statusCode"] == 400
+        assert json.loads(result["body"])["entriesWithoutExplanation"] == [1]
+        mock_bt.set_all_budget_targets.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_a_category_with_no_row_and_no_transaction_can_stay_out_of_the_body(
+        self, mock_bt: MagicMock, mock_audit: MagicMock, mock_tt: MagicMock
+    ) -> None:
+        # A category made after this month has no row here. An edit of this month must not make one.
+        mock_bt.get_budget_targets.return_value = [{"categoryId": "cat1", "carriedAmount": 500}]
+        mock_bt.set_all_budget_targets.return_value = []
+        mock_tt.list_transactions_for_month.return_value = []
+        body = {"targets": [{"categoryId": "cat1", "carriedAmount": 550, "explanation": "A bit more"}]}
+
+        result = handler(_make_event("POST", f"/api/budget/{_EDITABLE_MONTH}/replace", body=body), None)
+
+        assert result["statusCode"] == 200
+        written = mock_bt.set_all_budget_targets.call_args.args[1]
+        assert set(written) == {"cat1"}
 
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
@@ -866,8 +1167,7 @@ class TestPostBudgetReplace:
             "POST",
             f"/api/budget/{_EDITABLE_MONTH}/replace",
             body={
-                "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                "explanation": "Initial budget setup",
+                "targets": [{"categoryId": "cat1", "carriedAmount": 500, "explanation": "Initial budget setup"}],
             },
         )
         event["requestContext"]["authorizer"]["jwt"]["claims"].update(
@@ -902,7 +1202,7 @@ class TestPostTransactionsCommit:
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_happy_path_batch_creates(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
         mock_tt.batch_create_transaction.return_value = [
             {
                 "yearMonth": _EDITABLE_MONTH,
@@ -943,7 +1243,7 @@ class TestPostTransactionsCommit:
         self, mock_ct: MagicMock, mock_tt: MagicMock
     ) -> None:
         # cat1 exists; row 1 has unknown categoryId; row 2 targets a locked month.
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
 
         result = handler(
             _make_event(
@@ -988,7 +1288,7 @@ class TestPostTransactionsCommit:
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_override_with_admin_bypasses_locked_month_check(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
         mock_tt.batch_create_transaction.return_value = [
             {
                 "yearMonth": _LOCKED_MONTH,
@@ -1041,7 +1341,6 @@ class TestPostTransaction:
                 "POST",
                 "/api/transactions",
                 body={
-                    "yearMonth": _EDITABLE_MONTH,
                     "transactionDate": "2026-06-15",
                     "description": "Coffee",
                     "amount": 5000000,
@@ -1051,6 +1350,27 @@ class TestPostTransaction:
             None,
         )
         assert result["statusCode"] == 201
+        assert mock_tt.create_transaction.call_args.args[0].year_month == _EDITABLE_MONTH
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_the_month_comes_from_the_date_and_not_from_the_body(self, mock_tt: MagicMock) -> None:
+        mock_tt.create_transaction.return_value = {}
+        body = {
+            "yearMonth": _LOCKED_MONTH,
+            "transactionDate": "2026-06-20",
+            "description": "Coffee",
+            "amount": 5,
+            "categoryId": "cat1",
+        }
+        result = handler(_make_event("POST", "/api/transactions", body=body), None)
+        assert result["statusCode"] == 201
+        assert mock_tt.create_transaction.call_args.args[0].year_month == _EDITABLE_MONTH
+
+    def test_an_invalid_date_returns_400(self) -> None:
+        body = {"transactionDate": "2026-06-31", "description": "Coffee", "amount": 5, "categoryId": "cat1"}
+        result = handler(_make_event("POST", "/api/transactions", body=body), None)
+        assert result["statusCode"] == 400
+        assert "transactionDate" in result["body"]
 
     def test_returns_400_when_field_missing(self) -> None:
         result = handler(
@@ -1058,6 +1378,33 @@ class TestPostTransaction:
             None,
         )
         assert result["statusCode"] == 400
+
+    @pytest.mark.parametrize(
+        ("category", "message"),
+        [
+            (None, "categoryId 'cat1' does not exist"),
+            ({"categoryId": "cat1", "active": False}, "categoryId 'cat1' is deactivated"),
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_rejects_an_unknown_or_inactive_category(
+        self, mock_tt: MagicMock, _known_categories: MagicMock, category: dict[str, Any] | None, message: str
+    ) -> None:
+        _known_categories.get_category_by_id.side_effect = None
+        _known_categories.get_category_by_id.return_value = category
+        body = {"transactionDate": "2026-06-15", "description": "Coffee", "amount": 5, "categoryId": "cat1"}
+        result = handler(_make_event("POST", "/api/transactions", body=body), None)
+        assert result["statusCode"] == 400
+        assert message in result["body"]
+        mock_tt.create_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_rejects_a_description_that_is_too_long(self, mock_tt: MagicMock) -> None:
+        body = {"transactionDate": "2026-06-15", "description": "x" * 501, "amount": 5, "categoryId": "cat1"}
+        result = handler(_make_event("POST", "/api/transactions", body=body), None)
+        assert result["statusCode"] == 400
+        assert "description must be at most 500 characters" in result["body"]
+        mock_tt.create_transaction.assert_not_called()
 
 
 class TestUpdateTransaction:
@@ -1107,6 +1454,131 @@ class TestUpdateTransaction:
         )
         assert result["statusCode"] == 400
 
+    @pytest.mark.parametrize(
+        "keys",
+        [
+            {"yearMonth": 202606, "sortId": "s"},
+            {"yearMonth": _EDITABLE_MONTH, "sortId": 5},
+            {"yearMonth": "June", "sortId": "s"},
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_returns_400_for_bad_keys(self, mock_tt: MagicMock, keys: dict[str, Any]) -> None:
+        result = handler(_make_event("POST", "/api/transactions/update", body={**keys, "description": "X"}), None)
+        assert result["statusCode"] == 400
+        mock_tt.get_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_keeps_a_stored_inactive_category_but_refuses_a_new_one(
+        self, mock_tt: MagicMock, _known_categories: MagicMock
+    ) -> None:
+        _known_categories.get_category_by_id.side_effect = lambda category_id: {
+            "categoryId": category_id,
+            "active": False,
+        }
+        mock_tt.get_transaction.return_value = {
+            "yearMonth": _EDITABLE_MONTH,
+            "sortId": "s",
+            "budgetTreatment": "BUDGET_IMPACTING",
+            "categoryId": "old",
+        }
+        mock_tt.update_transaction.return_value = {}
+        keep = {"yearMonth": _EDITABLE_MONTH, "sortId": "s", "budgetTreatment": "BUDGET_IMPACTING", "categoryId": "old"}
+        change = {**keep, "categoryId": "other"}
+        assert handler(_make_event("POST", "/api/transactions/update", body=keep), None)["statusCode"] == 200
+        result = handler(_make_event("POST", "/api/transactions/update", body=change), None)
+        assert result["statusCode"] == 400
+        assert "categoryId 'other' is deactivated" in result["body"]
+
+
+class TestUpdateTransactionDate:
+    _STORED: ClassVar[dict[str, object]] = {
+        "yearMonth": _EDITABLE_MONTH,
+        "sortId": "2026-06-15#A",
+        "transactionDate": "2026-06-15",
+        "description": "Coffee",
+        "amount": 5,
+    }
+
+    def _update(self, **body: object) -> dict:
+        full = {"yearMonth": _EDITABLE_MONTH, "sortId": "2026-06-15#A", **body}
+        return handler(_make_event("POST", "/api/transactions/update", body=full), None)
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_a_date_in_the_same_month_moves_the_item(self, mock_tt: MagicMock) -> None:
+        mock_tt.get_transaction.return_value = self._STORED
+        mock_tt.move_transaction.return_value = {"yearMonth": _EDITABLE_MONTH, "sortId": "2026-06-20#B"}
+        result = self._update(transactionDate="2026-06-20")
+        assert result["statusCode"] == 200
+        assert json.loads(result["body"])["sortId"] == "2026-06-20#B"
+        existing, args, new_date = mock_tt.move_transaction.call_args.args
+        assert (existing, new_date) == (self._STORED, "2026-06-20")
+        assert args.description == Keep()
+        mock_tt.update_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_a_date_in_a_different_month_with_a_second_field(self, mock_tt: MagicMock) -> None:
+        mock_tt.get_transaction.return_value = self._STORED
+        mock_tt.move_transaction.return_value = {"yearMonth": "2026-07", "sortId": "2026-07-01#B"}
+        result = self._update(transactionDate="2026-07-01", description="Tea")
+        assert result["statusCode"] == 200
+        _, args, new_date = mock_tt.move_transaction.call_args.args
+        assert new_date == "2026-07-01"
+        assert args.description == SetTo("Tea")
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_the_same_date_runs_the_usual_update(self, mock_tt: MagicMock) -> None:
+        mock_tt.get_transaction.return_value = self._STORED
+        mock_tt.update_transaction.return_value = {**self._STORED, "description": "Tea"}
+        result = self._update(transactionDate="2026-06-15", description="Tea")
+        assert result["statusCode"] == 200
+        mock_tt.move_transaction.assert_not_called()
+        mock_tt.update_transaction.assert_called_once()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_an_invalid_date_returns_400(self, mock_tt: MagicMock) -> None:
+        mock_tt.get_transaction.return_value = self._STORED
+        result = self._update(transactionDate="June 20")
+        assert result["statusCode"] == 400
+        mock_tt.move_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_an_old_item_that_does_not_exist_returns_404(self, mock_tt: MagicMock) -> None:
+        mock_tt.get_transaction.return_value = None
+        assert self._update(transactionDate="2026-06-20")["statusCode"] == 404
+
+        mock_tt.get_transaction.return_value = self._STORED
+        mock_tt.move_transaction.return_value = None
+        assert self._update(transactionDate="2026-06-20")["statusCode"] == 404
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_a_locked_new_month_returns_409(self, mock_tt: MagicMock) -> None:
+        mock_tt.get_transaction.return_value = self._STORED
+        result = self._update(transactionDate=f"{_LOCKED_MONTH}-10")
+        assert result["statusCode"] == 409
+        mock_tt.move_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_a_locked_old_month_returns_409(self, mock_tt: MagicMock) -> None:
+        mock_tt.get_transaction.return_value = {**self._STORED, "yearMonth": _LOCKED_MONTH}
+        body = {"yearMonth": _LOCKED_MONTH, "sortId": "2026-03-15#A", "transactionDate": "2026-06-20"}
+        result = handler(_make_event("POST", "/api/transactions/update", body=body), None)
+        assert result["statusCode"] == 409
+        mock_tt.move_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_the_override_permits_a_locked_new_month(self, mock_tt: MagicMock) -> None:
+        mock_tt.get_transaction.return_value = self._STORED
+        mock_tt.move_transaction.return_value = {"yearMonth": _LOCKED_MONTH}
+        body = {
+            "yearMonth": _EDITABLE_MONTH,
+            "sortId": "2026-06-15#A",
+            "transactionDate": f"{_LOCKED_MONTH}-10",
+            "override": True,
+        }
+        event = _make_event("POST", "/api/transactions/update", body=body, groups=[_ADMIN_GROUP])
+        assert handler(event, None)["statusCode"] == 200
+
 
 class TestDeleteTransactions:
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
@@ -1136,6 +1608,21 @@ class TestDeleteTransactions:
     def test_returns_400_when_items_empty(self) -> None:
         result = handler(_make_event("POST", "/api/transactions/delete", body={"items": []}), None)
         assert result["statusCode"] == 400
+
+    @pytest.mark.parametrize(
+        "item",
+        [
+            "2026-06#abc",
+            {"yearMonth": 202606, "sortId": "s"},
+            {"yearMonth": "June", "sortId": "s"},
+            {"yearMonth": _EDITABLE_MONTH},
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_returns_400_for_a_bad_item(self, mock_tt: MagicMock, item: object) -> None:
+        result = handler(_make_event("POST", "/api/transactions/delete", body={"items": [item]}), None)
+        assert result["statusCode"] == 400
+        mock_tt.batch_delete_transaction.assert_not_called()
 
 
 class TestGetSummary:
@@ -1171,6 +1658,26 @@ class TestGetSummary:
         assert result["statusCode"] == 400
 
 
+class TestMonthThatDoesNotExist:
+    """Each route with a month refuses a month such as 2026-13. The shared YEAR_MONTH_PATTERN holds the rule."""
+
+    @pytest.mark.parametrize(
+        ("method", "path", "query", "body"),
+        [
+            ("GET", "/api/budget/2026-13", None, None),
+            ("POST", "/api/budget/2026-00/update", None, {"targets": []}),
+            ("GET", "/api/summary", {"month": "2026-13"}, None),
+            ("GET", "/api/transactions", {"month": "2026-13"}, None),
+            ("GET", "/api/income/2026-13", None, None),
+        ],
+    )
+    def test_returns_400(
+        self, method: str, path: str, query: dict[str, str] | None, body: dict[str, object] | None
+    ) -> None:
+        result = handler(_make_event(method, path, query=query, body=body), None)
+        assert result["statusCode"] == 400
+
+
 class TestGetAuditLog:
     @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
     def test_returns_audit_entries(self, mock_audit: MagicMock) -> None:
@@ -1186,8 +1693,62 @@ class TestGetAuditLog:
         handler(_make_event("GET", "/api/audit-log", query={"limit": "10"}), None)
         mock_audit.read_recent_entries.assert_called_once_with(10)
 
+    @pytest.mark.parametrize("limit", ["abc", "0", "201", "-5", "2.5", ""])
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    def test_a_bad_limit_returns_400(self, mock_audit: MagicMock, limit: str) -> None:
+        result = handler(_make_event("GET", "/api/audit-log", query={"limit": limit}), None)
+        assert result["statusCode"] == 400
+        mock_audit.read_recent_entries.assert_not_called()
+
 
 class TestPostBudgetUpdate:
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_rejects_an_explanation_that_is_too_long(self, mock_bt: MagicMock, mock_audit: MagicMock) -> None:
+        body = {"targets": [{"categoryId": "cat1", "carriedAmount": 5, "explanation": "x" * 1001}]}
+
+        result = handler(_make_event("POST", f"/api/budget/{_FUTURE_MONTH}/update", body=body), None)
+
+        assert result["statusCode"] == 400
+        assert "explanation must be at most 1000 characters" in result["body"]
+        mock_bt.set_single_budget_target.assert_not_called()
+        mock_audit.write_entry.assert_not_called()
+
+    @pytest.mark.parametrize("field", ["carriedAmount", "pinnedAmount"])
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_rejects_a_negative_amount(self, mock_bt: MagicMock, mock_audit: MagicMock, field: str) -> None:
+        body = {"targets": [{"categoryId": "cat1", field: -1, "explanation": "Less"}]}
+
+        result = handler(_make_event("POST", f"/api/budget/{_FUTURE_MONTH}/update", body=body), None)
+
+        assert result["statusCode"] == 400
+        assert f"{field} must be an integer of 0 or more" in result["body"]
+        mock_bt.set_single_budget_target.assert_not_called()
+        mock_audit.write_entry.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_a_changed_target_needs_an_explanation(
+        self, mock_bt: MagicMock, mock_ct: MagicMock, mock_audit: MagicMock
+    ) -> None:
+        mock_bt.scan.return_value = [{"yearMonth": _FUTURE_MONTH, "categoryId": "cat2", "carriedAmount": 300}]
+        body = {
+            "targets": [
+                {"categoryId": "cat2", "carriedAmount": 300},
+                {"categoryId": "cat1", "carriedAmount": 500},
+            ],
+            "explanation": "In the body",
+        }
+
+        result = handler(_make_event("POST", f"/api/budget/{_FUTURE_MONTH}/update", body=body), None)
+
+        assert result["statusCode"] == 400
+        assert json.loads(result["body"])["entriesWithoutExplanation"] == [1]
+        mock_bt.set_single_budget_target.assert_not_called()
+        mock_audit.write_entry.assert_not_called()
+
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._AUDIT_LOG_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
@@ -1208,8 +1769,7 @@ class TestPostBudgetUpdate:
                 "POST",
                 f"/api/budget/{_FUTURE_MONTH}/update",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Holiday spending bump",
+                    "targets": [{"categoryId": "cat1", "carriedAmount": 500, "explanation": "Holiday spending bump"}],
                 },
             ),
             None,
@@ -1244,8 +1804,9 @@ class TestPostBudgetUpdate:
                 "POST",
                 f"/api/budget/{_FUTURE_MONTH}/update",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": None}],
-                    "explanation": "Remove the holiday value",
+                    "targets": [
+                        {"categoryId": "cat1", "carriedAmount": None, "explanation": "Remove the holiday value"}
+                    ],
                 },
             ),
             None,
@@ -1278,8 +1839,7 @@ class TestPostBudgetUpdate:
                 "POST",
                 f"/api/budget/{_FUTURE_MONTH}/update",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Resubmit the same value",
+                    "targets": [{"categoryId": "cat1", "carriedAmount": 500, "explanation": "Resubmit the same value"}],
                 },
             ),
             None,
@@ -1294,8 +1854,9 @@ class TestPostBudgetUpdate:
                 "POST",
                 f"/api/budget/{_EDITABLE_MONTH}/update",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Wrong endpoint for current month",
+                    "targets": [
+                        {"categoryId": "cat1", "carriedAmount": 500, "explanation": "Wrong endpoint for current month"}
+                    ],
                 },
             ),
             None,
@@ -1326,8 +1887,13 @@ class TestPostBudgetUpdate:
                 "POST",
                 f"/api/budget/{_FUTURE_MONTH}/update",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Pin to the value that would have carried forward anyway",
+                    "targets": [
+                        {
+                            "categoryId": "cat1",
+                            "carriedAmount": 500,
+                            "explanation": "Pin to the value that would have carried forward anyway",
+                        }
+                    ],
                 },
             ),
             None,
@@ -1361,14 +1927,67 @@ class TestPostBudgetUpdate:
                 "POST",
                 f"/api/budget/{_FUTURE_MONTH}/update",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 700}],
-                    "explanation": "Change a month before a month with its own value",
+                    "targets": [
+                        {
+                            "categoryId": "cat1",
+                            "carriedAmount": 700,
+                            "explanation": "Change a month before a month with its own value",
+                        }
+                    ],
                 },
             ),
             None,
         )
         body = json.loads(result["body"])
         assert body["warnings"]["laterCarriedChanges"] == [{"categoryId": "cat1", "yearMonth": "2026-12"}]
+
+
+class TestGetBudgetLaterChanges:
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_future_month_lists_each_later_own_carried_amount(self, mock_bt: MagicMock) -> None:
+        mock_bt.scan.return_value = [
+            {"yearMonth": _EDITABLE_MONTH, "categoryId": "cat1", "carriedAmount": 500},
+            {"yearMonth": _FUTURE_MONTH, "categoryId": "cat1", "carriedAmount": 600},
+            {"yearMonth": "2027-01", "categoryId": "cat2", "carriedAmount": 300},
+            {"yearMonth": "2026-12", "categoryId": "cat1", "carriedAmount": 999},
+        ]
+
+        result = handler(_make_event("GET", f"/api/budget/{_FUTURE_MONTH}/later-changes"), None)
+
+        assert result["statusCode"] == 200
+        assert json.loads(result["body"]) == [
+            {"categoryId": "cat1", "yearMonth": "2026-12", "carriedAmount": 999},
+            {"categoryId": "cat2", "yearMonth": "2027-01", "carriedAmount": 300},
+        ]
+
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_a_pinned_amount_does_not_count(self, mock_bt: MagicMock) -> None:
+        mock_bt.scan.return_value = [
+            {"yearMonth": "2026-12", "categoryId": "cat1", "pinnedAmount": 800},
+            {"yearMonth": "2027-01", "categoryId": "cat1", "carriedAmount": 300, "pinnedAmount": 50},
+        ]
+
+        result = handler(_make_event("GET", f"/api/budget/{_FUTURE_MONTH}/later-changes"), None)
+
+        assert json.loads(result["body"]) == [{"categoryId": "cat1", "yearMonth": "2027-01", "carriedAmount": 300}]
+
+    @patch("corderohq.personal_finance_handler._BUDGET_TABLE")
+    def test_a_past_month_lists_only_the_months_after_the_current_month(self, mock_bt: MagicMock) -> None:
+        # Each dense month holds a carried amount, so the months up to the current month never count.
+        mock_bt.scan.return_value = [
+            {"yearMonth": "2026-04", "categoryId": "cat1", "carriedAmount": 400},
+            {"yearMonth": "2026-05", "categoryId": "cat1", "carriedAmount": 500},
+            {"yearMonth": _EDITABLE_MONTH, "categoryId": "cat1", "carriedAmount": 500},
+            {"yearMonth": "2026-08", "categoryId": "cat1", "carriedAmount": 700},
+        ]
+
+        result = handler(_make_event("GET", f"/api/budget/{_LOCKED_MONTH}/later-changes"), None)
+
+        assert json.loads(result["body"]) == [{"categoryId": "cat1", "yearMonth": "2026-08", "carriedAmount": 700}]
+
+    def test_returns_400_for_invalid_month(self) -> None:
+        result = handler(_make_event("GET", "/api/budget/2026-6/later-changes"), None)
+        assert result["statusCode"] == 400
 
 
 _ADMIN_GROUP = "budget-admin-test"
@@ -1386,8 +2005,7 @@ class TestEditabilityEnforcement:
                 "POST",
                 f"/api/budget/{_LOCKED_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Adjusting past month",
+                    "targets": [{"categoryId": "cat1", "carriedAmount": 500, "explanation": "Adjusting past month"}],
                 },
             ),
             None,
@@ -1405,8 +2023,7 @@ class TestEditabilityEnforcement:
                 "POST",
                 f"/api/budget/{_LOCKED_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Adjusting past month",
+                    "targets": [{"categoryId": "cat1", "carriedAmount": 500, "explanation": "Adjusting past month"}],
                     "override": True,
                 },
             ),
@@ -1433,8 +2050,13 @@ class TestEditabilityEnforcement:
                 "POST",
                 f"/api/budget/{_LOCKED_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Backdated correction for an old month",
+                    "targets": [
+                        {
+                            "categoryId": "cat1",
+                            "carriedAmount": 500,
+                            "explanation": "Backdated correction for an old month",
+                        }
+                    ],
                     "override": True,
                 },
                 groups=[_ADMIN_GROUP],
@@ -1464,8 +2086,7 @@ class TestEditabilityEnforcement:
                 "POST",
                 f"/api/budget/{_EDITABLE_MONTH}/replace",
                 body={
-                    "targets": [{"categoryId": "cat1", "carriedAmount": 500}],
-                    "explanation": "Setting initial budget",
+                    "targets": [{"categoryId": "cat1", "carriedAmount": 500, "explanation": "Setting initial budget"}],
                 },
             ),
             None,
@@ -1641,14 +2262,40 @@ class TestPostPerson:
         result = handler(_make_event("POST", "/api/profiles", body={"name": "Jordan"}), None)
         assert result["statusCode"] == 400
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"name": "Jordan", "birthYearMonth": "bad"},
+            {"name": "Jordan", "birthYearMonth": "1985-13"},
+            {"name": "Jordan", "birthYearMonth": "2026-07"},
+            {"name": 5, "birthYearMonth": "1985-07"},
+            {"name": "   ", "birthYearMonth": "1985-07"},
+            {"name": "x" * 101, "birthYearMonth": "1985-07"},
+        ],
+    )
     @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
-    def test_invalid_birth_month_returns_400(self, mock_pt: MagicMock) -> None:
-        mock_pt.create_profile.side_effect = ValueError("birthYearMonth must be a YYYY-MM string")
+    def test_bad_values_return_400(self, mock_pt: MagicMock, body: dict[str, object]) -> None:
+        mock_pt.list_profiles.return_value = []
+        result = handler(_make_event("POST", "/api/profiles", body=body), None)
+        assert result["statusCode"] == 400
+        mock_pt.create_profile.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
+    def test_the_current_month_is_a_valid_birth_month(self, mock_pt: MagicMock) -> None:
+        mock_pt.list_profiles.return_value = []
+        mock_pt.create_profile.return_value = {"personId": "p1", "name": "Baby", "birthYearMonth": "2026-06"}
+        result = handler(_make_event("POST", "/api/profiles", body={"name": "Baby", "birthYearMonth": "2026-06"}), None)
+        assert result["statusCode"] == 201
+
+    @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
+    def test_a_name_that_exists_returns_400(self, mock_pt: MagicMock) -> None:
+        mock_pt.list_profiles.return_value = [{"personId": "p1", "name": "Jordan", "birthYearMonth": "1985-07"}]
         result = handler(
-            _make_event("POST", "/api/profiles", body={"name": "Jordan", "birthYearMonth": "bad"}),
-            None,
+            _make_event("POST", "/api/profiles", body={"name": " jordan ", "birthYearMonth": "1990-01"}), None
         )
         assert result["statusCode"] == 400
+        assert "already has" in result["body"]
+        mock_pt.create_profile.assert_not_called()
 
 
 class TestPutPerson:
@@ -1662,6 +2309,29 @@ class TestPutPerson:
     def test_requires_a_field(self) -> None:
         result = handler(_make_event("PUT", "/api/profiles/p1", body={}), None)
         assert result["statusCode"] == 400
+
+    @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
+    def test_a_name_of_another_person_returns_400_but_the_own_name_passes(self, mock_pt: MagicMock) -> None:
+        mock_pt.list_profiles.return_value = [
+            {"personId": "p1", "name": "You", "birthYearMonth": "1985-07"},
+            {"personId": "p2", "name": "Spouse", "birthYearMonth": "1986-02"},
+        ]
+        mock_pt.update_profile.return_value = {"personId": "p1", "name": "YOU", "birthYearMonth": "1985-07"}
+        taken = handler(_make_event("PUT", "/api/profiles/p1", body={"name": "spouse"}), None)
+        assert taken["statusCode"] == 400
+        mock_pt.update_profile.assert_not_called()
+        own = handler(_make_event("PUT", "/api/profiles/p1", body={"name": "YOU"}), None)
+        assert own["statusCode"] == 200
+
+    @pytest.mark.parametrize(
+        "body", [{"name": None}, {"name": 5}, {"birthYearMonth": "2026-07"}, {"birthYearMonth": 1}]
+    )
+    @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
+    def test_bad_values_return_400(self, mock_pt: MagicMock, body: dict[str, object]) -> None:
+        mock_pt.list_profiles.return_value = []
+        result = handler(_make_event("PUT", "/api/profiles/p1", body=body), None)
+        assert result["statusCode"] == 400
+        mock_pt.update_profile.assert_not_called()
 
     @patch("corderohq.personal_finance_handler._PROFILE_TABLE")
     def test_missing_person_returns_404(self, mock_pt: MagicMock) -> None:
@@ -1889,6 +2559,20 @@ _STORED_CHECKING = {"accountId": "a1", "name": "A", "accountType": "checking", "
 
 class TestPutAccount:
     @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
+    def test_a_removed_class_gets_the_current_month(self, mock_at: MagicMock) -> None:
+        mock_at.get_account_by_id.return_value = {
+            "accountId": "a2",
+            "name": "B",
+            "accountType": "brokerage",
+            "assetClasses": ["cash", "bonds"],
+        }
+        mock_at.update_account.return_value = {"accountId": "a2"}
+        result = handler(_make_event("PUT", "/api/accounts/a2", body={"assetClasses": ["cash"]}), None)
+        assert result["statusCode"] == 200
+        _, args = mock_at.update_account.call_args.args
+        assert args.removed_asset_classes == SetTo({"bonds": _EDITABLE_MONTH})
+
+    @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
     def test_updates_fields(self, mock_at: MagicMock) -> None:
         mock_at.get_account_by_id.return_value = _STORED_CHECKING
         mock_at.update_account.return_value = {"accountId": "a1", "name": "Renamed"}
@@ -1964,7 +2648,7 @@ class TestAccountLifecycle:
         mock_at.deactivate.return_value = {"accountId": "a1", "active": False}
         result = handler(_make_event("POST", "/api/accounts/a1/deactivate"), None)
         assert result["statusCode"] == 200
-        mock_at.deactivate.assert_called_once_with("a1")
+        mock_at.deactivate.assert_called_once_with("a1", _EDITABLE_MONTH)
 
     @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
     def test_deactivate_missing_returns_404(self, mock_at: MagicMock) -> None:
@@ -1981,10 +2665,18 @@ class TestAccountLifecycle:
 
     @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
     def test_reorder(self, mock_at: MagicMock) -> None:
-        mock_at.get_all_accounts.return_value = []
+        mock_at.get_all_accounts.return_value = [{"accountId": "a1"}, {"accountId": "a2"}]
         result = handler(_make_event("POST", "/api/accounts/reorder", body={"order": ["a2", "a1"]}), None)
         assert result["statusCode"] == 200
         mock_at.reorder.assert_called_once_with(["a2", "a1"])
+
+    @pytest.mark.parametrize("order", [["a1"], ["a1", "a2", "a3"], ["a1", "a2", "a2"], ["a1", "zz"], []])
+    @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
+    def test_reorder_must_list_each_account_once(self, mock_at: MagicMock, order: list[str]) -> None:
+        mock_at.get_all_accounts.return_value = [{"accountId": "a1"}, {"accountId": "a2", "active": False}]
+        result = handler(_make_event("POST", "/api/accounts/reorder", body={"order": order}), None)
+        assert result["statusCode"] == 400
+        mock_at.reorder.assert_not_called()
 
     def test_reorder_bad_body_returns_400(self) -> None:
         result = handler(_make_event("POST", "/api/accounts/reorder", body={"order": "nope"}), None)
@@ -2124,6 +2816,86 @@ class TestPostNetWorthMonth:
     def test_future_month_rejected(self) -> None:
         result = handler(_make_event("POST", "/api/net-worth/2026-07", body={"rows": []}), None)
         assert result["statusCode"] == 400
+
+    @pytest.mark.parametrize("month", ["2025-13", "2025-00"])
+    def test_a_month_that_does_not_exist_is_rejected(self, month: str) -> None:
+        result = handler(_make_event("POST", f"/api/net-worth/{month}", body={"rows": []}), None)
+        assert result["statusCode"] == 400
+
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            # An accountId that is not a string.
+            [{"accountId": ["a1"], "classes": []}],
+            # The same account in two rows.
+            [
+                {"accountId": "a1", "classes": [{"assetClass": "cash", "value": 1}]},
+                {"accountId": "a1", "classes": [{"assetClass": "cash", "value": 2}]},
+            ],
+            # The same class two times in one row.
+            [{"accountId": "a1", "classes": [{"assetClass": "cash", "value": 1}, {"assetClass": "cash", "value": 2}]}],
+            # A value above the limit.
+            [{"accountId": "a1", "classes": [{"assetClass": "cash", "value": 10**18 + 1}]}],
+            # A note that is too long after the outer spaces go.
+            [{"accountId": "a1", "note": " " + "x" * 1001, "classes": []}],
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._NETWORTH_SNAPSHOT_TABLE")
+    @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
+    def test_bad_rows_are_rejected(self, mock_at: MagicMock, mock_st: MagicMock, rows: list[object]) -> None:
+        mock_at.get_all_accounts.return_value = [_acct("a1", ["cash"])]
+        mock_st.get_snapshot_for_month.return_value = []
+        result = handler(_make_event("POST", "/api/net-worth/2026-06", body={"rows": rows}), None)
+        assert result["statusCode"] == 400
+        mock_st.upsert_snapshot_record.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._NETWORTH_SNAPSHOT_TABLE")
+    @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
+    def test_a_class_needs_to_belong_to_the_account(self, mock_at: MagicMock, mock_st: MagicMock) -> None:
+        mock_at.get_all_accounts.return_value = [
+            {**_acct("a1", ["cash"]), "removedAssetClasses": {"bonds": "2026-03"}},
+            _acct("a2", ["cash"]),
+        ]
+        mock_st.get_snapshot_for_month.return_value = [
+            {"yearMonth": "2026-06", "accountId": "a2", "byAssetClass": {"intl_equity": 5}}
+        ]
+        mock_st.scan.return_value = []
+
+        def post(account_id: str, asset_class: str) -> int:
+            rows = [{"accountId": account_id, "classes": [{"assetClass": asset_class, "value": 7}]}]
+            return handler(_make_event("POST", "/api/net-worth/2026-06", body={"rows": rows}), None)["statusCode"]
+
+        # A class that the account holds now, held before, or has a value for this month is fine.
+        assert post("a1", "cash") == 200
+        assert post("a1", "bonds") == 200
+        assert post("a2", "intl_equity") == 200
+        # Any other class is refused, also "debt" on an asset account.
+        assert post("a1", "us_equity_large_cap") == 400
+        assert post("a1", "debt") == 400
+
+    @patch("corderohq.personal_finance_handler._NETWORTH_SNAPSHOT_TABLE")
+    @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
+    def test_an_inactive_account_takes_no_value_after_its_last_month(
+        self, mock_at: MagicMock, mock_st: MagicMock
+    ) -> None:
+        closed = {**_acct("a1", ["cash"]), "active": False, "deactivatedYearMonth": "2026-04"}
+        mock_at.get_all_accounts.return_value = [closed]
+        mock_st.get_snapshot_for_month.return_value = []
+        mock_st.scan.return_value = []
+        rows = [{"accountId": "a1", "classes": [{"assetClass": "cash", "value": 7}]}]
+        after = handler(_make_event("POST", "/api/net-worth/2026-05", body={"rows": rows}), None)
+        assert after["statusCode"] == 400
+        within = handler(_make_event("POST", "/api/net-worth/2026-04", body={"rows": rows}), None)
+        assert within["statusCode"] == 200
+        # A clear is still fine after the last month.
+        clear = [{"accountId": "a1", "classes": [{"assetClass": "cash", "value": None}]}]
+        assert handler(_make_event("POST", "/api/net-worth/2026-05", body={"rows": clear}), None)["statusCode"] == 200
+        # An old record after the last month stays editable.
+        mock_st.get_snapshot_for_month.return_value = [
+            {"yearMonth": "2026-05", "accountId": "a1", "byAssetClass": {"cash": 3}}
+        ]
+        stored = handler(_make_event("POST", "/api/net-worth/2026-05", body={"rows": rows}), None)
+        assert stored["statusCode"] == 200
 
 
 class TestGetNetWorthHistory:
@@ -2289,7 +3061,7 @@ class TestTransactionBudgetTreatments:
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_commit_stores_budget_treatments(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
         mock_tt.batch_create_transaction.return_value = []
         result = handler(
             _make_event(
@@ -2340,7 +3112,7 @@ class TestTransactionBudgetTreatments:
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_commit_flags_missing_and_unknown_categories(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
         result = handler(
             _make_event(
                 "POST",
@@ -2415,7 +3187,7 @@ class TestTransactionBudgetTreatments:
             _make_event(
                 "POST",
                 f"/api/budget/{_EDITABLE_MONTH}/replace",
-                body={"targets": [{"categoryId": "cat1", "carriedAmount": 500}], "explanation": "x"},
+                body={"targets": [{"categoryId": "cat1", "carriedAmount": 500, "explanation": "x"}]},
             ),
             None,
         )
@@ -2427,7 +3199,7 @@ class TestUploadAndCommitWithAccount:
 
     _CSV = "Date,Description,Amount\n2026-06-10,Coffee,5.00\n2026-06-10,Coffee,5.00\n"
 
-    def _upload(self, account: dict | None, existing: list[dict]) -> dict:
+    def _upload(self, account: dict | None, existing: list[dict], csv_data: object = _CSV, **extra: object) -> dict:
         with (
             patch("corderohq.personal_finance_handler._ACCOUNT_TABLE") as mock_at,
             patch("corderohq.personal_finance_handler._CATEGORY_TABLE") as mock_ct,
@@ -2437,14 +3209,13 @@ class TestUploadAndCommitWithAccount:
         ):
             mock_at.get_account_by_id.return_value = account
             mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Food", "active": True}]
-            mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Food", "active": True}]
             mock_tt.list_transactions_for_month.return_value = existing
             mock_map.return_value = {"date": "Date", "description": "Description", "amount": "Amount"}
             mock_categorize.return_value = [
                 {"index": 0, "kind": "expense", "categoryId": "cat1", "categoryName": "Food"},
                 {"index": 1, "kind": "expense", "categoryId": "cat1", "categoryName": "Food"},
             ]
-            body = {"csvData": self._CSV, "accountId": "acct1"}
+            body = {"csvData": csv_data, "accountId": "acct1", **extra}
             return handler(_make_event("POST", "/api/transactions/upload", body=body), None)
 
     def test_upload_needs_an_account_id(self) -> None:
@@ -2468,10 +3239,73 @@ class TestUploadAndCommitWithAccount:
         second = json.loads(self._upload({"accountId": "acct1", "accountType": "checking"}, saved)["body"])
         assert [r["duplicate"] for r in second["transactions"]] == [True, False]
 
+    def test_upload_converts_dates_and_keeps_the_file_date_in_the_fingerprint(self) -> None:
+        csv_data = "Date,Description,Amount\n06/10/2026,Coffee,5.00\nnot a date,Tea,3.00\n2026-06-11,Cake,4.00\n"
+        result = self._upload({"accountId": "acct1", "accountType": "checking"}, [], csv_data)
+        assert result["statusCode"] == 200
+        rows = json.loads(result["body"])["transactions"]
+        assert [(r["transactionDate"], r["description"]) for r in rows] == [
+            ("2026-06-10", "Coffee"),
+            ("2026-06-11", "Cake"),
+        ]
+        file_rows = [
+            {"transactionDate": "06/10/2026", "description": "Coffee", "amount": rows[0]["amount"]},
+            {"transactionDate": "2026-06-11", "description": "Cake", "amount": rows[1]["amount"]},
+        ]
+        assert [r["fingerprint"] for r in rows] == assign_fingerprints(file_rows, "acct1")
+
+    @pytest.mark.parametrize(
+        "csv_data",
+        ["Date,Description,Amount\n", "Date,Description,Amount\nnot a date,Coffee,5.00\n2026-06-10,Tea,abc\n"],
+    )
+    def test_upload_of_a_file_with_no_rows_returns_the_no_rows_message(self, csv_data: str) -> None:
+        result = self._upload({"accountId": "acct1", "accountType": "checking"}, [], csv_data)
+        assert result["statusCode"] == 400
+        assert result["body"] == NO_ROWS_MESSAGE
+
+    @pytest.mark.parametrize(
+        ("csv_data", "extra"),
+        [(5, {}), ("", {}), (_CSV, {"flipSigns": "yes"})],
+    )
+    def test_upload_with_bad_values_returns_400(self, csv_data: object, extra: dict[str, object]) -> None:
+        result = self._upload({"accountId": "acct1", "accountType": "checking"}, [], csv_data, **extra)
+        assert result["statusCode"] == 400
+
+    @pytest.mark.parametrize("transaction_date", ["10/30/2026", f"{_EDITABLE_MONTH}-32", ""])
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_commit_with_a_bad_date_returns_400(self, mock_tt: MagicMock, transaction_date: str) -> None:
+        row = {"transactionDate": transaction_date, "description": "a", "amount": 1, "categoryId": "cat1"}
+        result = handler(_make_event("POST", "/api/transactions/commit", body={"rows": [row]}), None)
+        assert result["statusCode"] == 400
+        mock_tt.batch_create_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_commit_with_a_repeated_fingerprint_returns_400(self, mock_tt: MagicMock) -> None:
+        row = {"transactionDate": f"{_EDITABLE_MONTH}-10", "description": "a", "amount": 1, "fingerprint": "f1"}
+        result = handler(_make_event("POST", "/api/transactions/commit", body={"rows": [row, dict(row)]}), None)
+        assert result["statusCode"] == 400
+        assert "fingerprint" in result["body"]
+        mock_tt.batch_create_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    def test_commit_flags_a_deactivated_category(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
+        # Only the active categories count. "old" is a deactivated category, so it is not in the list.
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Food", "active": True}]
+        mock_ct.get_all_categories.return_value = [
+            {"categoryId": "cat1", "name": "Food", "active": True},
+            {"categoryId": "old", "name": "Old", "active": False},
+        ]
+        row = {"transactionDate": f"{_EDITABLE_MONTH}-10", "description": "a", "amount": 1, "categoryId": "old"}
+        result = handler(_make_event("POST", "/api/transactions/commit", body={"rows": [row]}), None)
+        assert result["statusCode"] == 409
+        assert json.loads(result["body"])["validations"] == [{"index": 0, "issues": ["missing_category"]}]
+        mock_tt.batch_create_transaction.assert_not_called()
+
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_commit_drops_rows_that_exist_already(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Food", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Food", "active": True}]
         mock_tt.list_transactions_for_month.return_value = [{"fingerprint": "f-old"}]
         mock_tt.batch_create_transaction.return_value = [{"yearMonth": _EDITABLE_MONTH}]
         rows = [
@@ -2496,7 +3330,7 @@ class TestPinnedBudgetAmounts:
     def test_update_sets_a_pinned_amount(self, mock_bt: MagicMock, mock_audit: MagicMock, mock_ct: MagicMock) -> None:
         mock_bt.scan.return_value = [{"yearMonth": "2026-06", "categoryId": "cat1", "carriedAmount": 500}]
         mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Gifts", "active": True}]
-        body = {"targets": [{"categoryId": "cat1", "pinnedAmount": 800}], "explanation": "December gifts"}
+        body = {"targets": [{"categoryId": "cat1", "pinnedAmount": 800, "explanation": "December gifts"}]}
 
         result = handler(_make_event("POST", "/api/budget/2026-09/update", body=body), None)
 
@@ -2518,7 +3352,7 @@ class TestPinnedBudgetAmounts:
             {"yearMonth": "2026-09", "categoryId": "cat1", "carriedAmount": 600, "pinnedAmount": 800},
         ]
         mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Gifts", "active": True}]
-        body = {"targets": [{"categoryId": "cat1", "pinnedAmount": None}], "explanation": "undo"}
+        body = {"targets": [{"categoryId": "cat1", "pinnedAmount": None, "explanation": "undo"}]}
 
         handler(_make_event("POST", "/api/budget/2026-09/update", body=body), None)
 
@@ -2538,7 +3372,7 @@ class TestPinnedBudgetAmounts:
             {"yearMonth": "2026-12", "categoryId": "cat1", "pinnedAmount": 900},
         ]
         mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Gifts", "active": True}]
-        body = {"targets": [{"categoryId": "cat1", "carriedAmount": 700}], "explanation": "raise"}
+        body = {"targets": [{"categoryId": "cat1", "carriedAmount": 700, "explanation": "raise"}]}
 
         result = handler(_make_event("POST", "/api/budget/2026-09/update", body=body), None)
 
@@ -2560,10 +3394,9 @@ class TestPinnedBudgetAmounts:
         mock_tt.list_transactions_for_month.return_value = []
         body = {
             "targets": [
-                {"categoryId": "cat1", "carriedAmount": 500, "pinnedAmount": 900},
-                {"categoryId": "cat2", "carriedAmount": 100},
+                {"categoryId": "cat1", "carriedAmount": 500, "pinnedAmount": 900, "explanation": "October only"},
+                {"categoryId": "cat2", "carriedAmount": 100, "explanation": "October only"},
             ],
-            "explanation": "October only",
         }
 
         result = handler(_make_event("POST", f"/api/budget/{_EDITABLE_MONTH}/replace", body=body), None)

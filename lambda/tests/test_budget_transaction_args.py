@@ -11,13 +11,13 @@ from corderohq.budget.treatment import BudgetTreatment, Classification
 from corderohq.common import Keep, Remove, SetTo
 
 _BODY = {"transactionDate": "2026-03-15", "description": " Coffee ", "amount": 5, "categoryId": "cat1"}
-_STORED = {"yearMonth": "2026-03", "sortId": "s", "categoryId": "cat1", "note": "old"}
+_STORED = {"yearMonth": "2026-03", "sortId": "s", "transactionDate": "2026-03-15", "categoryId": "cat1", "note": "old"}
 
 
 class TestParseCreateTransactionArgs:
     def test_parses_the_fields(self) -> None:
         body = {**_BODY, "accountId": " acct1 ", "note": "  work trip  "}
-        assert parse_create_transaction_args(body, year_month="2026-03") == CreateTransactionArgs(
+        assert parse_create_transaction_args(body) == CreateTransactionArgs(
             year_month="2026-03",
             transaction_date="2026-03-15",
             description="Coffee",
@@ -28,7 +28,7 @@ class TestParseCreateTransactionArgs:
         )
 
     def test_to_item_leaves_out_absent_values(self) -> None:
-        new = parse_create_transaction_args({**_BODY, "budgetTreatment": "SKIP", "note": "  "}, year_month="2026-03")
+        new = parse_create_transaction_args({**_BODY, "budgetTreatment": "SKIP", "note": "  "})
         assert new.to_item() == {
             "yearMonth": "2026-03",
             "transactionDate": "2026-03-15",
@@ -39,21 +39,23 @@ class TestParseCreateTransactionArgs:
 
     def test_budget_without_category_passes_when_not_required(self) -> None:
         body = {key: value for key, value in _BODY.items() if key != "categoryId"}
-        new = parse_create_transaction_args(body, year_month="2026-03", require_category=False)
+        new = parse_create_transaction_args(body, require_category=False)
         assert new.classification == Classification(BudgetTreatment.BUDGET_IMPACTING, None)
         with pytest.raises(ValueError, match="categoryId is required"):
-            parse_create_transaction_args(body, year_month="2026-03")
+            parse_create_transaction_args(body)
 
     def test_note_length_limit(self) -> None:
         at_limit = "x" * NOTE_MAX_LENGTH
-        assert parse_create_transaction_args({**_BODY, "note": at_limit}, year_month="2026-03").note == at_limit
+        assert parse_create_transaction_args({**_BODY, "note": at_limit}).note == at_limit
         with pytest.raises(ValueError, match="note must be at most"):
-            parse_create_transaction_args({**_BODY, "note": at_limit + "x"}, year_month="2026-03")
+            parse_create_transaction_args({**_BODY, "note": at_limit + "x"})
 
     @pytest.mark.parametrize(
         ("change", "message"),
         [
-            ({"transactionDate": ""}, "transactionDate is required"),
+            ({"transactionDate": ""}, "transactionDate must be a date"),
+            ({"transactionDate": "10/30/2026"}, "transactionDate must be a date"),
+            ({"transactionDate": "2026-02-30"}, "is not a real date"),
             ({"description": "  "}, "description must not be empty"),
             ({"amount": True}, "amount must be an integer"),
             ({"amount": "5"}, "amount must be an integer"),
@@ -63,10 +65,23 @@ class TestParseCreateTransactionArgs:
     )
     def test_rejects_bad_values(self, change: dict[str, object], message: str) -> None:
         with pytest.raises(ValueError, match=message):
-            parse_create_transaction_args({**_BODY, **change}, year_month="2026-03")
+            parse_create_transaction_args({**_BODY, **change})
 
 
 class TestParseUpdateTransactionArgs:
+    def test_a_new_date_is_a_change(self) -> None:
+        args = parse_update_transaction_args({"transactionDate": "2026-04-02", "note": "moved"}, _STORED)
+        assert args.transaction_date == SetTo("2026-04-02")
+        assert args.note == SetTo("moved")
+
+    def test_the_stored_date_is_no_change(self) -> None:
+        assert parse_update_transaction_args({"transactionDate": "2026-03-15"}, _STORED).changes_nothing()
+
+    @pytest.mark.parametrize("value", ["2026-3-15", "03/15/2026", "2026-02-30", "", None, 20260315])
+    def test_an_invalid_date_is_rejected(self, value: object) -> None:
+        with pytest.raises(ValueError, match="transactionDate"):
+            parse_update_transaction_args({"transactionDate": value}, _STORED)
+
     def test_a_plain_change_does_not_touch_the_classification(self) -> None:
         args = parse_update_transaction_args({"description": " New ", "amount": 5}, _STORED)
         assert args == UpdateTransactionArgs(SetTo("New"), SetTo(5), Keep(), Keep(), Keep(), Keep())

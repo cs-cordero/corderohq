@@ -3,13 +3,19 @@ import csv
 import io
 import json
 import logging
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, assert_never
 from zoneinfo import ZoneInfo
 
-from corderohq.accounts import CashFlowRole, parse_create_account_args, parse_update_account_args, validate_asset_class
+from corderohq.accounts import (
+    CashFlowRole,
+    parse_create_account_args,
+    parse_update_account_args,
+    resolve_removed_asset_classes,
+    validate_asset_class,
+)
 from corderohq.aws.dynamodb import (
     AccountTable,
     AuditAction,
@@ -62,22 +68,25 @@ from corderohq.budget.income import (
     OneTimeIncome,
     RecurringIncome,
     RecurringIncomeChange,
+    RecurringIncomeEntry,
     SetPin,
     SetRecurringIncome,
     UpdateOneTimeIncomeArgs,
     parse_create_income_source_args,
     parse_one_time_income,
     parse_one_time_income_args,
-    parse_recurring_income_changes,
+    parse_recurring_income_entries,
     parse_update_income_source_args,
 )
+from corderohq.budget.targets import parse_replace_targets, parse_update_targets
 from corderohq.budget.transaction_args import (
     CreateTransactionArgs,
     parse_create_transaction_args,
     parse_update_transaction_args,
 )
 from corderohq.budget.treatment import BudgetTreatment, Classification, parse_classification
-from corderohq.common import FieldChange, Keep, Remove, SetTo, resolve_change
+from corderohq.common import Keep, Remove, SetTo, parse_explanation, parse_name, resolve_change
+from corderohq.networth.models import validate_birth_year_month
 from corderohq.networth.snapshots import build_history, build_month_view, compute_prefill
 from corderohq.util import YEAR_MONTH_PATTERN, get_env_var
 
@@ -94,6 +103,8 @@ _PROFILE_TABLE = ProfileTable(get_env_var("PROFILE_TABLE_NAME"))
 _ACCOUNT_TABLE = AccountTable(get_env_var("ACCOUNT_TABLE_NAME"))
 _NETWORTH_SNAPSHOT_TABLE = NetWorthSnapshotTable(get_env_var("NETWORTH_SNAPSHOT_TABLE_NAME"))
 _STAGE = get_env_var("STAGE")
+# The text of the 400 for a CSV file with no row that the upload can read. The Import page then shows its empty state.
+NO_ROWS_MESSAGE = "The file has no transactions"
 
 _SECURITY_HEADERS = {
     "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
@@ -229,7 +240,11 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             category_id = path.split("/")[-1]
             return _hard_delete_category(event, category_id, user)
 
-        # Budget
+        # Budget. The /later-changes path comes before the /{YYYY-MM} pattern, so that the app does not read
+        # "later-changes" as a year-month.
+        elif path.startswith("/api/budget/") and path.endswith("/later-changes") and method == "GET":
+            year_month = path.split("/")[-2]
+            return _get_budget_later_changes(year_month, now)
         elif path.startswith("/api/budget/") and method == "GET":
             year_month = path.split("/")[-1]
             return _get_budget(year_month, now)
@@ -297,13 +312,13 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         elif path == "/api/profiles" and method == "GET":
             return _get_profiles()
         elif path == "/api/profiles" and method == "POST":
-            return _post_profile(event)
+            return _post_profile(event, now)
         elif path.startswith("/api/profiles/") and path.endswith("/delete") and method == "POST":
             profile_id = path.split("/")[-2]
             return _delete_profile(profile_id)
         elif path.startswith("/api/profiles/") and method == "PUT":
             profile_id = path.split("/")[-1]
-            return _put_profile(event, profile_id)
+            return _put_profile(event, profile_id, now)
 
         # Accounts (net worth)
         elif path == "/api/accounts" and method == "GET":
@@ -314,13 +329,13 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             return _post_accounts_reorder(event)
         elif path.startswith("/api/accounts/") and path.endswith("/deactivate") and method == "POST":
             account_id = path.split("/")[-2]
-            return _deactivate_account(account_id)
+            return _deactivate_account(account_id, now)
         elif path.startswith("/api/accounts/") and path.endswith("/reactivate") and method == "POST":
             account_id = path.split("/")[-2]
             return _reactivate_account(account_id)
         elif path.startswith("/api/accounts/") and method == "PUT":
             account_id = path.split("/")[-1]
-            return _put_account(event, account_id)
+            return _put_account(event, account_id, now)
 
         # The net worth snapshots. The fixed /history path comes before the /{YYYY-MM}
         # pattern, so that the app does not read "history" as a year-month.
@@ -335,6 +350,8 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
         else:
             return _response(404, "Not found")
+    except _BadRequestError as e:
+        return _response(400, str(e))
     except Exception:
         LOGGER.exception("Unhandled error in personal finance handler")
         return _response(500, "Internal server error")
@@ -357,14 +374,15 @@ def _post_category(event: dict[str, Any], now: datetime) -> dict[str, Any]:
     if body is None:
         return _response(400, "Request body is required")
 
-    name = body.get("name", "")
-    if not name:
-        return _response(400, "name is required")
+    try:
+        name = parse_name(body.get("name"), "name")
+    except ValueError as e:
+        return _response(400, str(e))
 
     # initialTarget is 0 by default, which means "no spend this month". A given value must be an
     # integer in millionths of a dollar, and it must not be negative.
     initial_target = body.get("initialTarget", 0)
-    if not isinstance(initial_target, int) or initial_target < 0:
+    if not isinstance(initial_target, int) or isinstance(initial_target, bool) or initial_target < 0:
         return _response(400, "initialTarget must be a non-negative integer (millionths of a dollar)")
 
     group_id = body.get("groupId")
@@ -408,9 +426,8 @@ def _put_category(event: dict[str, Any], category_id: str) -> dict[str, Any]:
 
     item: dict[str, Any] | None
     if name is not None:
-        if not name:
-            return _response(400, "name must not be empty")
         try:
+            name = parse_name(name, "name")
             item = _CATEGORY_TABLE.update_category(category_id, name)
         except ValueError as e:
             return _response(400, str(e))
@@ -438,12 +455,19 @@ def _deactivate_category(
 
     Without `confirm: true`, return the future months that have their own values for the category, and change
     nothing. With `confirm: true`, deactivate it, and delete those rows. Each deleted row writes one CLEAR audit entry
-    for its carried amount, and one UNPIN entry for its pinned amount.
+    for its carried amount, and one UNPIN entry for its pinned amount. The current month in ET becomes the
+    `deactivatedYearMonth` of the category.
     """
 
     body = _parse_json_body(event) or {}
-    confirm = bool(body.get("confirm", False))
-    explanation = (body.get("explanation") or "").strip()
+    confirm = body.get("confirm", False)
+    if not isinstance(confirm, bool):
+        return _response(400, "confirm must be true or false")
+    try:
+        # No explanation is an empty string. The check below then refuses it when future values exist.
+        explanation = parse_explanation(body.get("explanation")) or ""
+    except ValueError as e:
+        return _response(400, str(e))
 
     if _CATEGORY_TABLE.get_category_by_id(category_id) is None:
         return _response(404, "Category not found")
@@ -491,7 +515,7 @@ def _deactivate_category(
                 changes={name: {"before": before, "after": None}},
             )
 
-    item = _CATEGORY_TABLE.deactivate(category_id)
+    item = _CATEGORY_TABLE.deactivate(category_id, current_month)
     return _json_response(
         200,
         json.dumps({"category": item, "affectedMonths": affected_months}, default=_json_default),
@@ -562,7 +586,10 @@ def _hard_delete_category(event: dict[str, Any], category_id: str, user: dict[st
     if body.get("confirm") is not True:
         return _response(400, "confirm: true is required for hard delete")
     confirm_name = body.get("confirmName")
-    explanation = (body.get("explanation") or "").strip()
+    try:
+        explanation = parse_explanation(body.get("explanation"))
+    except ValueError as e:
+        return _response(400, str(e))
     if not explanation:
         return _response(400, "explanation is required")
 
@@ -616,10 +643,8 @@ def _post_category_group(event: dict[str, Any]) -> dict[str, Any]:
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-    name = body.get("name", "")
-    if not name:
-        return _response(400, "name is required")
     try:
+        name = parse_name(body.get("name"), "name")
         item = _CATEGORY_GROUP_TABLE.create_category_group(name)
     except ValueError as e:
         return _response(400, str(e))
@@ -630,9 +655,10 @@ def _put_category_group(event: dict[str, Any], group_id: str) -> dict[str, Any]:
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-    name = body.get("name", "")
-    if not name:
-        return _response(400, "name is required")
+    try:
+        name = parse_name(body.get("name"), "name")
+    except ValueError as e:
+        return _response(400, str(e))
     existing = _CATEGORY_GROUP_TABLE.get_category_group_by_id(group_id)
     if existing is None:
         return _response(404, "Group not found")
@@ -693,6 +719,11 @@ def _post_category_groups_reorder(event: dict[str, Any]) -> dict[str, Any]:
     order = body.get("order")
     if not isinstance(order, list) or not all(isinstance(g, str) for g in order):
         return _response(400, "'order' must be a list of groupId strings")
+    # A write with an unknown id would create an item, so the list must name each group that is not a system group,
+    # once. A system group always comes last, so it is not in the list.
+    movable = {g["groupId"] for g in _CATEGORY_GROUP_TABLE.get_all_category_groups() if not g.get("system")}
+    if len(set(order)) != len(order) or set(order) != movable:
+        return _response(400, "'order' must hold each group that is not a system group, once")
     _CATEGORY_GROUP_TABLE.reorder(order)
     return _json_response(200, json.dumps(_CATEGORY_GROUP_TABLE.get_all_category_groups(), default=_json_default))
 
@@ -714,6 +745,17 @@ def _post_categories_reorder(event: dict[str, Any]) -> dict[str, Any]:
         return _response(400, "'order' must be a list of categoryId strings")
     if _CATEGORY_GROUP_TABLE.get_category_group_by_id(group_id) is None:
         return _response(404, "Group not found")
+    # A write with an unknown id would create an item. The list must also hold each category of the group, active or
+    # not, so that no two categories of the group end with the same position.
+    categories = _CATEGORY_TABLE.get_all_categories()
+    known = {c["categoryId"] for c in categories}
+    in_group = {c["categoryId"] for c in categories if c.get("groupId") == group_id}
+    if len(set(order)) != len(order):
+        return _response(400, "'order' must not repeat a categoryId")
+    if not set(order) <= known:
+        return _response(400, "'order' holds an unknown categoryId")
+    if not in_group <= set(order):
+        return _response(400, "'order' must hold each category of the group")
     _CATEGORY_TABLE.reorder_in_group(group_id, order)
     return _json_response(200, json.dumps(_CATEGORY_TABLE.get_all_categories(), default=_json_default))
 
@@ -741,6 +783,41 @@ def _get_budget(year_month: str, now: datetime) -> dict[str, Any]:
     return _json_response(200, json.dumps(targets, default=_json_default))
 
 
+def _get_budget_later_changes(year_month: str, now: datetime) -> dict[str, Any]:
+    """Return the later months that hold their own carried amount, as `[{categoryId, yearMonth, carriedAmount}]`.
+
+    The list holds each month after `year_month` and after the current month, in the editable range. A change from
+    `year_month` on stops at each one. A dense month holds a carried amount for each category, so a month up to the
+    current month is never in the list.
+    """
+
+    if not YEAR_MONTH_PATTERN.match(year_month):
+        return _response(400, "Invalid month format, expected YYYY-MM")
+    after = max(year_month, _year_month_of(now))
+    changes = _later_carried_changes(_BUDGET_TABLE.scan(), after, now)
+    return _json_response(200, json.dumps(changes, default=_json_default))
+
+
+def _later_carried_changes(rows: list[dict[str, Any]], after: str, now: datetime) -> list[dict[str, Any]]:
+    """Return each Budget row after `after`, in the editable range, that holds its own carried amount.
+
+    Each result is `{categoryId, yearMonth, carriedAmount}`, in order of month and then category. Only an own carried
+    amount stops a change from moving forward. A pinned amount does not, so a row with only a pinned amount is not in
+    the list.
+    """
+
+    return sorted(
+        (
+            {"categoryId": r["categoryId"], "yearMonth": r["yearMonth"], "carriedAmount": r["carriedAmount"]}
+            for r in rows
+            if r["yearMonth"] > after
+            and "carriedAmount" in r
+            and editability(r["yearMonth"], now) == EditabilityState.EDITABLE
+        ),
+        key=lambda change: (change["yearMonth"], change["categoryId"]),
+    )
+
+
 def _post_budget_replace(event: dict[str, Any], year_month: str, user: dict[str, str], now: datetime) -> dict[str, Any]:
     """Replace all budget targets of a dense month.
 
@@ -749,8 +826,10 @@ def _post_budget_replace(event: dict[str, Any], year_month: str, user: dict[str,
     month. Else a 409 lists the missing categories. A new or changed carried amount writes one CREATE or UPDATE audit
     entry. A set or removed pinned amount writes one PIN or UNPIN entry.
 
-    Each target is `{categoryId, carriedAmount, pinnedAmount?}`. `carriedAmount` is a number. A `pinnedAmount` key sets
-    the pinned amount (a number) or clears it (null). A target without the key keeps the stored pinned amount.
+    Each target is `{categoryId, carriedAmount, pinnedAmount?, explanation?}`. Each amount is an integer of 0 or
+    more. A `pinnedAmount` key sets the pinned amount or clears it (null). A target without the key keeps the stored
+    pinned amount. A target that changes a stored value needs an explanation, and its audit entries use it. A target
+    with no stored row is a change. A target that changes nothing needs no explanation.
     """
 
     if not YEAR_MONTH_PATTERN.match(year_month):
@@ -759,25 +838,10 @@ def _post_budget_replace(event: dict[str, Any], year_month: str, user: dict[str,
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-
-    targets = body.get("targets")
-    explanation = body.get("explanation", "").strip()
-    if not isinstance(targets, list):
-        return _response(400, "targets array is required")
-    if not explanation:
-        return _response(400, "explanation is required")
-
-    parsed: dict[str, tuple[int, FieldChange[int]]] = {}
-    for target in targets:
-        if not isinstance(target, dict) or not isinstance(target.get("categoryId"), str):
-            return _response(400, "Each target must have categoryId")
-        carried = target.get("carriedAmount")
-        if not _is_amount(carried):
-            return _response(400, "carriedAmount must be an integer")
-        try:
-            parsed[target["categoryId"]] = (carried, _parse_amount_change(target, "pinnedAmount"))
-        except ValueError as e:
-            return _response(400, str(e))
+    try:
+        targets = parse_replace_targets(body)
+    except ValueError as e:
+        return _response(400, str(e))
 
     override_active, err = _resolve_override(event, body)
     if err:
@@ -799,6 +863,7 @@ def _post_budget_replace(event: dict[str, Any], year_month: str, user: dict[str,
             ),
         )
 
+    by_category = {target.category_id: target for target in targets}
     existing = _BUDGET_TABLE.get_budget_targets(year_month)
     existing_cat_ids = {t["categoryId"] for t in existing}
     transactions = _TRANSACTIONS_TABLE.list_transactions_for_month(year_month)
@@ -809,7 +874,7 @@ def _post_budget_replace(event: dict[str, Any], year_month: str, user: dict[str,
     }
     required_cat_ids = existing_cat_ids | transaction_category_ids
 
-    missing = sorted(required_cat_ids - set(parsed))
+    missing = sorted(required_cat_ids - set(by_category))
     if missing:
         return _json_response(
             409,
@@ -827,16 +892,30 @@ def _post_budget_replace(event: dict[str, Any], year_month: str, user: dict[str,
     old_by_category = {t["categoryId"]: BudgetTargetAmounts.from_item(t) for t in existing}
     new_by_category = {
         cat_id: BudgetTargetAmounts(
-            carried_amount=carried,
+            carried_amount=target.carried_amount,
             pinned_amount=resolve_change(
-                pinned_change, old.pinned_amount if (old := old_by_category.get(cat_id)) is not None else None
+                target.pinned_amount, old.pinned_amount if (old := old_by_category.get(cat_id)) is not None else None
             ),
         )
-        for cat_id, (carried, pinned_change) in parsed.items()
+        for cat_id, target in by_category.items()
     }
+
+    explanations: dict[str, str] = {}
+    without_explanation: list[int] = []
+    for cat_id, target in by_category.items():
+        if old_by_category.get(cat_id) == new_by_category[cat_id]:
+            continue
+        if target.explanation is None:
+            without_explanation.append(target.index)
+        else:
+            explanations[cat_id] = target.explanation
+    if without_explanation:
+        return _missing_explanation_response("targets", without_explanation)
+
     items = _BUDGET_TABLE.set_all_budget_targets(year_month, new_by_category)
 
-    for cat_id, new in new_by_category.items():
+    for cat_id, explanation in explanations.items():
+        new = new_by_category[cat_id]
         old = old_by_category.get(cat_id)
         old_carried = old.carried_amount if old is not None else None
         old_pinned = old.pinned_amount if old is not None else None
@@ -864,14 +943,15 @@ def _post_budget_replace(event: dict[str, Any], year_month: str, user: dict[str,
 def _post_budget_update(event: dict[str, Any], year_month: str, user: dict[str, str], now: datetime) -> dict[str, Any]:
     """Change some budget targets of a future month.
 
-    The body is `{targets: [{categoryId, carriedAmount?: number | null, pinnedAmount?: number | null}], explanation}`.
+    The body is `{targets: [{categoryId, carriedAmount?: number | null, pinnedAmount?: number | null, explanation?}]}`.
     Each target needs `carriedAmount`, `pinnedAmount`, or both. A category that is not in `targets` does not change,
     and neither does a key that a target leaves out. Only a future month is accepted, also with an override.
     - `carriedAmount` is the month's own carried amount: a number sets it (UPDATE), and null removes it (CLEAR), so
       that the month inherits again. Later months carry it forward.
     - `pinnedAmount` is the amount of this month only: a number sets it (PIN), and null removes it (UNPIN). It never
       carries forward.
-    A row with neither value left is deleted. The same value again does nothing, and writes no audit entry.
+    A row with neither value left is deleted. The same value again does nothing, and writes no audit entry. A target
+    that changes a value needs an explanation, and its audit entries use it.
 
     Return `{targets, warnings: {laterCarriedChanges, matchesInheritedValue}}`, where `targets` holds the resolved
     values of the month.
@@ -883,27 +963,10 @@ def _post_budget_update(event: dict[str, Any], year_month: str, user: dict[str, 
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-
-    targets = body.get("targets")
-    explanation = body.get("explanation", "").strip()
-    if not isinstance(targets, list):
-        return _response(400, "targets array is required")
-    if not explanation:
-        return _response(400, "explanation is required")
-
-    parsed: dict[str, tuple[FieldChange[int], FieldChange[int]]] = {}
-    for target in targets:
-        if not isinstance(target, dict) or not isinstance(target.get("categoryId"), str):
-            return _response(400, "Each target must have categoryId")
-        if "carriedAmount" not in target and "pinnedAmount" not in target:
-            return _response(400, "Each target must have carriedAmount and/or pinnedAmount (each may be null)")
-        try:
-            parsed[target["categoryId"]] = (
-                _parse_amount_change(target, "carriedAmount"),
-                _parse_amount_change(target, "pinnedAmount"),
-            )
-        except ValueError as e:
-            return _response(400, str(e))
+    try:
+        targets = parse_update_targets(body)
+    except ValueError as e:
+        return _response(400, str(e))
 
     current_ym = _year_month_of(now)
     if year_month <= current_ym:
@@ -938,17 +1001,27 @@ def _post_budget_update(event: dict[str, Any], year_month: str, user: dict[str, 
         key: amounts.carried_amount for key, amounts in rows_before.items() if amounts.carried_amount is not None
     }
 
-    matches_inherited: list[str] = []
-
-    for cat_id, (carried_change, pinned_change) in parsed.items():
+    by_category = {target.category_id: target for target in targets}
+    writes: list[tuple[str, str, int | None, int | None, int | None, int | None]] = []
+    without_explanation: list[int] = []
+    for cat_id, target in by_category.items():
         old = rows_before.get((year_month, cat_id))
         old_carried = old.carried_amount if old is not None else None
         old_pinned = old.pinned_amount if old is not None else None
-        new_carried = resolve_change(carried_change, old_carried)
-        new_pinned = resolve_change(pinned_change, old_pinned)
+        new_carried = resolve_change(target.carried_amount, old_carried)
+        new_pinned = resolve_change(target.pinned_amount, old_pinned)
         if (new_carried, new_pinned) == (old_carried, old_pinned):
             continue
+        if target.explanation is None:
+            without_explanation.append(target.index)
+        else:
+            writes.append((cat_id, target.explanation, old_carried, new_carried, old_pinned, new_pinned))
+    if without_explanation:
+        return _missing_explanation_response("targets", without_explanation)
 
+    matches_inherited: list[str] = []
+
+    for cat_id, explanation, old_carried, new_carried, old_pinned, new_pinned in writes:
         if new_carried is None and new_pinned is None:
             _BUDGET_TABLE.delete_single_budget_target(year_month, cat_id)
         else:
@@ -977,17 +1050,11 @@ def _post_budget_update(event: dict[str, Any], year_month: str, user: dict[str, 
             )
 
     # Read the table again, then find the later months with their own carried amount, and the resolved month.
-    rows_after = _BUDGET_TABLE.scan()
-    touched_cat_ids = set(parsed)
-    later_carried_changes = sorted(
-        (
-            {"categoryId": r["categoryId"], "yearMonth": r["yearMonth"]}
-            for r in rows_after
-            # Only an own carried amount stops a change from moving forward. A pinned amount does not.
-            if r["categoryId"] in touched_cat_ids and r["yearMonth"] > year_month and "carriedAmount" in r
-        ),
-        key=lambda p: (p["yearMonth"], p["categoryId"]),
-    )
+    later_carried_changes = [
+        {"categoryId": change["categoryId"], "yearMonth": change["yearMonth"]}
+        for change in _later_carried_changes(_BUDGET_TABLE.scan(), year_month, now)
+        if change["categoryId"] in by_category
+    ]
 
     active_ids = [c["categoryId"] for c in _CATEGORY_TABLE.get_active_categories()]
     resolved = resolve_future_targets(BudgetDensifyAdapter(_BUDGET_TABLE), active_ids, year_month)
@@ -1007,23 +1074,19 @@ def _post_budget_update(event: dict[str, Any], year_month: str, user: dict[str, 
     )
 
 
-def _is_amount(value: Any) -> bool:
-    """Return True if `value` is an amount: an integer in millionths of a dollar. A bool is not an amount."""
+def _missing_explanation_response(list_name: str, indices: list[int]) -> dict[str, Any]:
+    """Return the 400 response for the entries of `list_name` that change a value and have no explanation."""
 
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _parse_amount_change(target: dict[str, Any], key: str) -> FieldChange[int]:
-    """Return Keep() for an absent key, Remove() for null, and SetTo(amount) for an amount. Raise ValueError else."""
-
-    if key not in target:
-        return Keep()
-    value = target[key]
-    if value is None:
-        return Remove()
-    if not _is_amount(value):
-        raise ValueError(f"{key} must be an integer or null")
-    return SetTo(value)
+    entries = ", ".join(f"{list_name}[{index}]" for index in indices)
+    return _json_response(
+        400,
+        json.dumps(
+            {
+                "error": f"explanation is required for each entry that changes a value: {entries}",
+                "entriesWithoutExplanation": indices,
+            }
+        ),
+    )
 
 
 # --- Income sources and the income plan ---
@@ -1089,6 +1152,10 @@ def _post_income_sources_reorder(event: dict[str, Any]) -> dict[str, Any]:
     order = body.get("order")
     if not isinstance(order, list) or not all(isinstance(i, str) for i in order):
         return _response(400, "'order' must be a list of incomeSourceId strings")
+    # A write with an unknown id would create an item, so the list must name each income source, active or not, once.
+    known = {s["incomeSourceId"] for s in _INCOME_SOURCE_TABLE.get_all_income_sources()}
+    if len(set(order)) != len(order) or set(order) != known:
+        return _response(400, "'order' must hold each income source once")
     _INCOME_SOURCE_TABLE.reorder(order)
     return _json_response(200, json.dumps(_INCOME_SOURCE_TABLE.get_all_income_sources(), default=_json_default))
 
@@ -1105,8 +1172,14 @@ def _deactivate_income_source(
     """
 
     body = _parse_json_body(event) or {}
-    confirm = bool(body.get("confirm", False))
-    explanation = (body.get("explanation") or "").strip()
+    confirm = body.get("confirm", False)
+    if not isinstance(confirm, bool):
+        return _response(400, "confirm must be true or false")
+    try:
+        # No explanation is an empty string. The check below then refuses it when incomes end.
+        explanation = parse_explanation(body.get("explanation")) or ""
+    except ValueError as e:
+        return _response(400, str(e))
 
     if _INCOME_SOURCE_TABLE.get_income_source_by_id(income_source_id) is None:
         return _response(404, "Income source not found")
@@ -1294,6 +1367,106 @@ def _check_end_month_rules(
     return None
 
 
+@dataclass(frozen=True)
+class _RecurringIncomeWrite:
+    """One change of a stored value of a recurring income, from the entry at `index` of the body."""
+
+    index: int
+    key: str
+    action: AuditAction
+    before: RecurringIncome | None
+    after: RecurringIncome | None
+    field: str
+    explanation: str
+
+
+def _plan_recurring_income_writes(
+    entries: list[RecurringIncomeEntry],
+    year_month: str,
+    carried: dict[tuple[str, str], RecurringIncome],
+    pinned: dict[tuple[str, str], RecurringIncome],
+) -> tuple[list[_RecurringIncomeWrite], list[int]]:
+    """Apply each entry in order to `carried` and `pinned`. Return the writes, and the entries with no explanation.
+
+    An entry that changes no stored value makes no write, and needs no explanation. A SET with no `plannedIncomeId`
+    gets a new id. An entry that changes a value and has no explanation makes no write. Its index goes in the second
+    list.
+    """
+
+    writes: list[_RecurringIncomeWrite] = []
+    without_explanation: list[int] = []
+    for index, entry in enumerate(entries):
+        key: str
+        before: RecurringIncome | None
+        after: RecurringIncome | None
+        match entry.change:
+            case SetRecurringIncome(planned_income_id=planned_income_id, income=income):
+                key = planned_income_id or new_recurring_income_id()
+                before, after = carried.get((year_month, key)), income
+                if before == after:
+                    continue
+                carried[(year_month, key)] = income
+                if planned_income_id is None:
+                    action = AuditAction.RECURRING_INCOME_CREATE
+                else:
+                    action = AuditAction.RECURRING_INCOME_UPDATE
+                field = "recurringIncome"
+            case ClearRecurringIncome(planned_income_id=key):
+                if (year_month, key) not in carried:
+                    continue
+                before, after = carried.pop((year_month, key)), None
+                action, field = AuditAction.RECURRING_INCOME_CLEAR, "recurringIncome"
+            case SetPin(planned_income_id=key, income=income):
+                before, after = pinned.get((year_month, key)), income
+                if before == after:
+                    continue
+                pinned[(year_month, key)] = income
+                action, field = AuditAction.RECURRING_INCOME_PIN, "pinnedRecurringIncome"
+            case ClearPin(planned_income_id=key):
+                before, after = pinned.pop((year_month, key), None), None
+                if before is None:
+                    continue
+                action, field = AuditAction.RECURRING_INCOME_UNPIN, "pinnedRecurringIncome"
+            case _:
+                assert_never(entry.change)
+        if entry.explanation is None:
+            without_explanation.append(index)
+            continue
+        writes.append(_RecurringIncomeWrite(index, key, action, before, after, field, entry.explanation))
+    return writes, without_explanation
+
+
+def _apply_recurring_income_writes(
+    writes: list[_RecurringIncomeWrite],
+    year_month: str,
+    carried: dict[tuple[str, str], RecurringIncome],
+    pinned: dict[tuple[str, str], RecurringIncome],
+    user: dict[str, str],
+    override_active: bool,
+) -> None:
+    """Write the item of each recurring income that `writes` changes, and then one audit entry for each write.
+
+    `carried` and `pinned` hold the state after the writes.
+    """
+
+    for key in dict.fromkeys(write.key for write in writes):
+        _write_recurring_income_row(year_month, key, carried, pinned)
+    for write in writes:
+        source = write.after or write.before
+        _write_recurring_income_audit(
+            year_month,
+            write.action,
+            write.key,
+            source.income_source_id if source is not None else None,
+            write.before,
+            write.after,
+            write.explanation,
+            user,
+            override_active,
+            field=write.field,
+        )
+
+
 def _write_recurring_income_row(
     year_month: str,
     key: str,
@@ -1318,14 +1491,15 @@ def _write_recurring_income_row(
 def _post_income_replace(event: dict[str, Any], year_month: str, user: dict[str, str], now: datetime) -> dict[str, Any]:
     """Write the recurring incomes of a dense month (current, grace, or locked through the override).
 
-    Body: `{recurring: [{action, plannedIncomeId?, recurringIncome?}], explanation, override?}`. The body must hold each
-    recurring income with a carried value in that month.
+    Body: `{recurring: [{action, plannedIncomeId?, recurringIncome?, explanation?}], override?}`. The body must hold
+    each recurring income with a carried value in that month.
     - SET writes the carried value (RECURRING_INCOME_UPDATE). With no `plannedIncomeId`, it creates a new recurring
       income (RECURRING_INCOME_CREATE).
     - SET_PIN and CLEAR_PIN set or remove the pinned value of this month (RECURRING_INCOME_PIN or
       RECURRING_INCOME_UNPIN).
     - CLEAR is only for a future month.
-    The same value again is a no-op with no audit entry. See `_check_end_month_rules` for the rules of the end month.
+    The same value again is a no-op with no audit entry. An entry that changes a stored value needs an explanation,
+    and its audit entry uses it. See `_check_end_month_rules` for the rules of the end month.
     """
 
     if not YEAR_MONTH_PATTERN.match(year_month):
@@ -1333,13 +1507,11 @@ def _post_income_replace(event: dict[str, Any], year_month: str, user: dict[str,
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-    explanation = (body.get("explanation") or "").strip()
-    if not explanation:
-        return _response(400, "explanation is required")
     try:
-        changes = parse_recurring_income_changes(body)
+        entries = parse_recurring_income_entries(body)
     except ValueError as e:
         return _response(400, str(e))
+    changes = [entry.change for entry in entries]
     if any(isinstance(change, ClearRecurringIncome) for change in changes):
         return _response(400, "CLEAR is only for a future month; use /update")
 
@@ -1387,62 +1559,10 @@ def _post_income_replace(event: dict[str, Any], year_month: str, user: dict[str,
             ),
         )
 
-    for change in changes:
-        match change:
-            case SetRecurringIncome(planned_income_id=planned_income_id, income=income):
-                key = planned_income_id or new_recurring_income_id()
-                before = carried.get((year_month, key))
-                if before == income:
-                    continue
-                carried[(year_month, key)] = income
-                _write_recurring_income_row(year_month, key, carried, pinned)
-                action = (
-                    AuditAction.RECURRING_INCOME_CREATE
-                    if planned_income_id is None
-                    else AuditAction.RECURRING_INCOME_UPDATE
-                )
-                _write_recurring_income_audit(
-                    year_month, action, key, income.income_source_id, before, income, explanation, user, override_active
-                )
-            case SetPin(planned_income_id=key, income=income):
-                pinned_before = pinned.get((year_month, key))
-                if pinned_before == income:
-                    continue
-                pinned[(year_month, key)] = income
-                _write_recurring_income_row(year_month, key, carried, pinned)
-                _write_recurring_income_audit(
-                    year_month,
-                    AuditAction.RECURRING_INCOME_PIN,
-                    key,
-                    income.income_source_id,
-                    pinned_before,
-                    income,
-                    explanation,
-                    user,
-                    override_active,
-                    field="pinnedRecurringIncome",
-                )
-            case ClearPin(planned_income_id=key):
-                pinned_before = pinned.pop((year_month, key), None)
-                if pinned_before is None:
-                    continue
-                _write_recurring_income_row(year_month, key, carried, pinned)
-                _write_recurring_income_audit(
-                    year_month,
-                    AuditAction.RECURRING_INCOME_UNPIN,
-                    key,
-                    pinned_before.income_source_id,
-                    pinned_before,
-                    None,
-                    explanation,
-                    user,
-                    override_active,
-                    field="pinnedRecurringIncome",
-                )
-            case ClearRecurringIncome():
-                pass
-            case _:
-                assert_never(change)
+    writes, without_explanation = _plan_recurring_income_writes(entries, year_month, carried, pinned)
+    if without_explanation:
+        return _missing_explanation_response("recurring", without_explanation)
+    _apply_recurring_income_writes(writes, year_month, carried, pinned, user, override_active)
 
     return _json_response(200, json.dumps(_income_plan_response(year_month, now), default=_json_default))
 
@@ -1451,14 +1571,15 @@ def _post_income_update(event: dict[str, Any], year_month: str, user: dict[str, 
     """Change some recurring incomes of a future month.
 
     The same rules as the budget /update: the month must be EDITABLE and later than the current month. Body:
-    `{recurring: [{action, plannedIncomeId?, recurringIncome?}], explanation, override?}`. A recurring income left out
+    `{recurring: [{action, plannedIncomeId?, recurringIncome?, explanation?}], override?}`. A recurring income left out
     of the body does not change. The override only lifts the rules of the end month (see `_check_end_month_rules`).
     - SET writes the month's own carried value (RECURRING_INCOME_UPDATE). With no `plannedIncomeId`, it creates a new
       recurring income from this month on (RECURRING_INCOME_CREATE).
     - CLEAR removes the month's own carried value, so that the month inherits again (RECURRING_INCOME_CLEAR).
     - SET_PIN and CLEAR_PIN set or remove the pinned value of this month (RECURRING_INCOME_PIN or
       RECURRING_INCOME_UNPIN).
-    The same value again is a no-op with no audit entry.
+    The same value again is a no-op with no audit entry. An entry that changes a stored value needs an explanation,
+    and its audit entry uses it.
 
     Returns `{incomePlan: <the month, as GET /api/income>, warnings: {laterCarriedChanges, matchesInheritedValue}}`.
     """
@@ -1468,13 +1589,11 @@ def _post_income_update(event: dict[str, Any], year_month: str, user: dict[str, 
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-    explanation = (body.get("explanation") or "").strip()
-    if not explanation:
-        return _response(400, "explanation is required")
     try:
-        changes = parse_recurring_income_changes(body)
+        entries = parse_recurring_income_entries(body)
     except ValueError as e:
         return _response(400, str(e))
+    changes = [entry.change for entry in entries]
     override_active, err = _resolve_override(event, body)
     if err:
         return err
@@ -1514,83 +1633,26 @@ def _post_income_update(event: dict[str, Any], year_month: str, user: dict[str, 
     err = _check_end_month_rules(changes, carried, year_month, now, override_active)
     if err:
         return err
-    matches_inherited: list[str] = []
-    touched_ids: set[str] = set()
 
-    for change in changes:
-        match change:
-            case SetRecurringIncome(planned_income_id=planned_income_id, income=income):
-                key = planned_income_id or new_recurring_income_id()
-                touched_ids.add(key)
-                held = (year_month, key) in carried
-                before = carried.get((year_month, key))
-                if held and before == income:
-                    continue
-                carried[(year_month, key)] = income
-                _write_recurring_income_row(year_month, key, carried, pinned)
-                if planned_income_id is None:
-                    action = AuditAction.RECURRING_INCOME_CREATE
-                else:
-                    action = AuditAction.RECURRING_INCOME_UPDATE
-                    if walk_back_for(carried, year_month, key) == income:
-                        matches_inherited.append(key)
-                _write_recurring_income_audit(
-                    year_month, action, key, income.income_source_id, before, income, explanation, user, override_active
-                )
-            case ClearRecurringIncome(planned_income_id=key):
-                touched_ids.add(key)
-                if (year_month, key) not in carried:
-                    continue
-                before = carried.pop((year_month, key))
-                _write_recurring_income_row(year_month, key, carried, pinned)
-                _write_recurring_income_audit(
-                    year_month,
-                    AuditAction.RECURRING_INCOME_CLEAR,
-                    key,
-                    before.income_source_id,
-                    before,
-                    None,
-                    explanation,
-                    user,
-                    override_active,
-                )
-            case SetPin(planned_income_id=key, income=income):
-                pinned_before = pinned.get((year_month, key))
-                if pinned_before == income:
-                    continue
-                pinned[(year_month, key)] = income
-                _write_recurring_income_row(year_month, key, carried, pinned)
-                _write_recurring_income_audit(
-                    year_month,
-                    AuditAction.RECURRING_INCOME_PIN,
-                    key,
-                    income.income_source_id,
-                    pinned_before,
-                    income,
-                    explanation,
-                    user,
-                    override_active,
-                    field="pinnedRecurringIncome",
-                )
-            case ClearPin(planned_income_id=key):
-                pinned_before = pinned.pop((year_month, key), None)
-                if pinned_before is None:
-                    continue
-                _write_recurring_income_row(year_month, key, carried, pinned)
-                _write_recurring_income_audit(
-                    year_month,
-                    AuditAction.RECURRING_INCOME_UNPIN,
-                    key,
-                    pinned_before.income_source_id,
-                    pinned_before,
-                    None,
-                    explanation,
-                    user,
-                    override_active,
-                    field="pinnedRecurringIncome",
-                )
-            case _:
-                assert_never(change)
+    writes, without_explanation = _plan_recurring_income_writes(entries, year_month, carried, pinned)
+    if without_explanation:
+        return _missing_explanation_response("recurring", without_explanation)
+    _apply_recurring_income_writes(writes, year_month, carried, pinned, user, override_active)
+
+    # The inherited value comes from the months before this one, so the writes of this month do not change it.
+    matches_inherited = sorted(
+        {
+            write.key
+            for write in writes
+            if write.action == AuditAction.RECURRING_INCOME_UPDATE
+            and walk_back_for(carried, year_month, write.key) == write.after
+        }
+    )
+    touched_ids = {write.key for write in writes if write.action == AuditAction.RECURRING_INCOME_CREATE} | {
+        change.planned_income_id
+        for change in changes
+        if isinstance(change, SetRecurringIncome | ClearRecurringIncome) and change.planned_income_id is not None
+    }
 
     # A later month with its own carried value keeps it, so a change in this month does not reach it. A later pinned
     # value does not stop a change.
@@ -1610,7 +1672,7 @@ def _post_income_update(event: dict[str, Any], year_month: str, user: dict[str, 
                 "incomePlan": _income_plan_response(year_month, now),
                 "warnings": {
                     "laterCarriedChanges": later_carried_changes,
-                    "matchesInheritedValue": sorted(matches_inherited),
+                    "matchesInheritedValue": matches_inherited,
                 },
             },
             default=_json_default,
@@ -1670,7 +1732,10 @@ def _post_one_time(event: dict[str, Any], year_month: str, user: dict[str, str],
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-    explanation = (body.get("explanation") or "").strip()
+    try:
+        explanation = parse_explanation(body.get("explanation"))
+    except ValueError as e:
+        return _response(400, str(e))
     if not explanation:
         return _response(400, "explanation is required")
     try:
@@ -1824,6 +1889,23 @@ def _get_transactions(event: dict[str, Any]) -> dict[str, Any]:
     return _json_response(200, json.dumps(transactions, default=_json_default))
 
 
+def _check_category(category_id: str | None, stored_category_id: str | None = None) -> dict[str, Any] | None:
+    """Return a 400 response if `category_id` is set and names no category, or an inactive one. Else return None.
+
+    A transaction can keep its stored category after that category is deactivated, so `stored_category_id` may be
+    inactive. A new or a changed category must be active.
+    """
+
+    if category_id is None:
+        return None
+    category = _CATEGORY_TABLE.get_category_by_id(category_id)
+    if category is None:
+        return _response(400, f"categoryId '{category_id}' does not exist")
+    if not category.get("active", True) and category_id != stored_category_id:
+        return _response(400, f"categoryId '{category_id}' is deactivated")
+    return None
+
+
 def _check_account_exists(account_id: str | None) -> dict[str, Any] | None:
     """Return a 400 response if `account_id` is set and names no account. Else return None."""
 
@@ -1833,25 +1915,24 @@ def _check_account_exists(account_id: str | None) -> dict[str, Any] | None:
 
 
 def _post_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Create one transaction. Its `transactionDate` must be a real date, as YYYY-MM-DD, and it sets the month."""
+
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
 
-    year_month = body.get("yearMonth")
-    if not isinstance(year_month, str) or not YEAR_MONTH_PATTERN.match(year_month):
-        return _response(400, "yearMonth is required, as YYYY-MM")
     try:
-        new = parse_create_transaction_args(body, year_month=year_month)
+        new = parse_create_transaction_args(body)
     except ValueError as e:
         return _response(400, str(e))
-    err = _check_account_exists(new.account_id)
+    err = _check_account_exists(new.account_id) or _check_category(new.classification.category_id)
     if err:
         return err
 
     override_active, err = _resolve_override(event, body)
     if err:
         return err
-    err = _check_year_month_editable(year_month, override_active, now)
+    err = _check_year_month_editable(new.year_month, override_active, now)
     if err:
         return err
 
@@ -1874,9 +1955,10 @@ def _validate_commit_rows(
 ) -> list[dict[str, Any]]:
     """Return the issues of each row for /transactions/commit and /transactions/upload.
 
-    Each row is `(classification, transactionDate)`. Each result is `{index, issues}`, and each issue is a RowIssue
-    value. `missing_category` applies to a BUDGET_IMPACTING row with no known category, and to an OFF_BUDGET row with
-    a category that does not exist. An override suppresses `locked_month`.
+    Each row is `(classification, transactionDate)`. `valid_category_ids` holds the active categories. Each result is
+    `{index, issues}`, and each issue is a RowIssue value. `missing_category` applies to a BUDGET_IMPACTING row with
+    no category, and to each row with a category that does not exist or is deactivated. An override suppresses
+    `locked_month`.
     """
 
     results: list[dict[str, Any]] = []
@@ -1899,9 +1981,10 @@ def _post_transactions_commit(event: dict[str, Any], now: datetime) -> dict[str,
     """Save all rows of a CSV import, or none of them.
 
     The body is `{rows: [{transactionDate, description, amount, categoryId?, budgetTreatment?, accountId?, note?,
-    fingerprint?}, ...], override?}`. `categoryId` is necessary only for a BUDGET_IMPACTING row. If any row has an
-    issue, return a 409 with the issues of all rows, and save nothing. A row whose fingerprint is saved already is not
-    saved again, and the response lists its index in `skippedDuplicates`.
+    fingerprint?}, ...], override?}`. Each `transactionDate` must be a real date, as YYYY-MM-DD. `categoryId` is
+    necessary only for a BUDGET_IMPACTING row. Two rows must not have the same fingerprint. If any row has an issue,
+    return a 409 with the issues of all rows, and save nothing. A row whose fingerprint is saved already is not saved
+    again, and the response lists its index in `skippedDuplicates`.
     """
 
     body = _parse_json_body(event)
@@ -1917,23 +2000,27 @@ def _post_transactions_commit(event: dict[str, Any], now: datetime) -> dict[str,
         return err
 
     new_rows: list[CreateTransactionArgs] = []
+    seen_fingerprints: set[str] = set()
     for i, row in enumerate(rows):
         if not isinstance(row, dict):
             return _response(400, f"row {i}: must be an object")
         try:
             # A missing category is a row issue (see _validate_commit_rows), not an error.
-            year_month = str(row.get("transactionDate", ""))[:7]
-            new = parse_create_transaction_args(row, year_month=year_month, require_category=False)
+            new = parse_create_transaction_args(row, require_category=False)
         except ValueError as e:
             return _response(400, f"row {i}: {e}")
         err = _check_account_exists(new.account_id)
         if err:
             return err
+        if new.fingerprint is not None:
+            if new.fingerprint in seen_fingerprints:
+                return _response(400, f"row {i}: fingerprint '{new.fingerprint}' is on an earlier row")
+            seen_fingerprints.add(new.fingerprint)
         new_rows.append(new)
 
     _ensure_hydrated(now)
 
-    valid_category_ids = {c["categoryId"] for c in _CATEGORY_TABLE.get_all_categories()}
+    valid_category_ids = {c["categoryId"] for c in _CATEGORY_TABLE.get_active_categories()}
     validations = _validate_commit_rows(
         [(new.classification, new.transaction_date) for new in new_rows], valid_category_ids, override_active, now
     )
@@ -1982,29 +2069,33 @@ def _existing_fingerprints(year_months: set[str]) -> set[str]:
 
 
 def _months_around(rows: list[dict[str, Any]]) -> set[str]:
-    """Return the month of each row, and the month before and after it.
-
-    A date that the code can read gives its month. Otherwise the first 7 characters are used,
-    the same as the commit does.
-    """
+    """Return the month of each row, and the month before and after it. Each date is YYYY-MM-DD."""
 
     months: set[str] = set()
     for row in rows:
-        parsed = parse_date(str(row["transactionDate"]))
-        year_month = parsed.strftime("%Y-%m") if parsed is not None else str(row["transactionDate"])[:7]
-        if YEAR_MONTH_PATTERN.match(year_month):
-            months.update({prev_year_month(year_month), year_month, next_year_month(year_month)})
+        year_month = str(row["transactionDate"])[:7]
+        months.update({prev_year_month(year_month), year_month, next_year_month(year_month)})
     return months
 
 
 def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Read a CSV file of one account, and return its rows with a suggestion for each row. Save nothing.
+
+    The body is `{csvData, accountId, flipSigns?}`. Each row gets its date as YYYY-MM-DD. A row with a date or an
+    amount that the code cannot read is skipped. A file with no row left gets a 400 with the text `NO_ROWS_MESSAGE`.
+    The fingerprint of a row uses the date text of the file, so it matches the rows of an earlier import.
+    """
+
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
 
-    csv_data = body.get("csvData", "")
-    if not csv_data:
+    csv_data = body.get("csvData")
+    if not isinstance(csv_data, str) or not csv_data:
         return _response(400, "csvData is required")
+    flip_signs = body.get("flipSigns", False)
+    if not isinstance(flip_signs, bool):
+        return _response(400, "flipSigns must be a boolean")
 
     # Each upload belongs to one account, and the account needs a cash flow role. The role and the
     # direction of the money set the suggested budget treatment of each row.
@@ -2021,7 +2112,7 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
     reader = csv.reader(io.StringIO(csv_data))
     rows = list(reader)
     if len(rows) < 2:
-        return _response(400, "CSV must have a header row and at least one data row")
+        return _response(400, NO_ROWS_MESSAGE)
 
     headers = rows[0]
     data_rows = rows[1:]
@@ -2057,12 +2148,14 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
         if len(row) <= max(date_idx, desc_idx, amount_idx):
             continue
         amount_float = parse_amount(row[amount_idx])
-        if amount_float is None:
+        transaction_date = parse_date(row[date_idx])
+        if amount_float is None or transaction_date is None:
             continue
         bank_value = row[bank_idx].strip() if bank_idx is not None and bank_idx < len(row) else None
         parsed_transactions.append(
             {
-                "transactionDate": row[date_idx].strip(),
+                "transactionDate": transaction_date.isoformat(),
+                "_fileDate": row[date_idx].strip(),
                 "description": row[desc_idx].strip(),
                 "amount": round(amount_float * 1_000_000),
                 "_bankHint": bank_category_hint(bank_value),
@@ -2070,7 +2163,7 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
         )
 
     if not parsed_transactions:
-        return _response(400, "No valid transactions found in CSV")
+        return _response(400, NO_ROWS_MESSAGE)
 
     # The app stores money out as positive. Three checks set the sign, in order: the LLM's
     # guess from the header names; a local check for a spending account, where most rows are
@@ -2078,7 +2171,7 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
     amounts_after_llm = [-t["amount"] if amount_invert else t["amount"] for t in parsed_transactions]
     is_spending_account = get_cash_flow_role(account) == CashFlowRole.SPENDING
     locally_flipped = is_spending_account and spending_account_needs_flip(amounts_after_llm)
-    user_flipped = body.get("flipSigns") is True
+    user_flipped = flip_signs
     if amount_invert ^ locally_flipped ^ user_flipped:
         for transaction in parsed_transactions:
             transaction["amount"] = -transaction["amount"]
@@ -2101,7 +2194,9 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
     # Step 4: suggest a budget treatment for each row, from the direction of the money.
     suggestions = suggest_budget_treatments(parsed_transactions, account, _ACCOUNT_TABLE.get_all_accounts(), saved)
     category_names = {str(c["categoryId"]): str(c["name"]) for c in categories}
-    fingerprints = assign_fingerprints(parsed_transactions, account_id)
+    fingerprints = assign_fingerprints(
+        [{**t, "transactionDate": t["_fileDate"]} for t in parsed_transactions], account_id
+    )
     for transaction, row_fingerprint, suggestion in zip(parsed_transactions, fingerprints, suggestions, strict=True):
         transaction["accountId"] = account_id
         transaction["fingerprint"] = row_fingerprint
@@ -2116,7 +2211,7 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
     # Per-row pre-validation surfaces missing_category / locked_month issues so the
     # review UI can render specific annotations without round-tripping through
     # /commit just to learn what's wrong. `review` reasons do not block the commit.
-    valid_category_ids = {c["categoryId"] for c in _CATEGORY_TABLE.get_all_categories()}
+    valid_category_ids = {str(c["categoryId"]) for c in categories}
     classified = [
         (
             parse_classification(row.get("budgetTreatment"), row.get("categoryId"), require_category=False),
@@ -2130,6 +2225,7 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
         # The kind and the bank hint are for the suggestion only. They do not go to the client.
         transaction.pop("_kind", None)
         transaction.pop("_bankHint", None)
+        transaction.pop("_fileDate", None)
 
     return _json_response(
         200,
@@ -2151,14 +2247,22 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
 
 
 def _put_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Change a transaction. See `parse_update_transaction_args` for the fields.
+
+    A new `transactionDate` moves the transaction to a new item, also in a different month. The old month and the new
+    month must both be editable. The response is the new item.
+    """
+
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
 
     year_month = body.get("yearMonth", "")
     sort_id = body.get("sortId", "")
-    if not year_month or not sort_id:
+    if not isinstance(year_month, str) or not isinstance(sort_id, str) or not year_month or not sort_id:
         return _response(400, "yearMonth and sortId are required")
+    if not YEAR_MONTH_PATTERN.match(year_month):
+        return _response(400, "Invalid month format, expected YYYY-MM")
 
     override_active, err = _resolve_override(event, body)
     if err:
@@ -2181,11 +2285,28 @@ def _put_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
                 return err
         case Keep() | Remove():
             pass
+    match args.category_id:
+        case SetTo(value=category_id):
+            err = _check_category(category_id, existing.get("categoryId"))
+            if err:
+                return err
+        case Keep() | Remove():
+            pass
     if args.changes_nothing():
         return _json_response(200, json.dumps(existing, default=_json_default))
 
-    item = _TRANSACTIONS_TABLE.update_transaction(year_month, sort_id, args)
-    return _json_response(200, json.dumps(item, default=_json_default))
+    match args.transaction_date:
+        case SetTo(value=transaction_date):
+            err = _check_year_month_editable(transaction_date[:7], override_active, now)
+            if err:
+                return err
+            moved = _TRANSACTIONS_TABLE.move_transaction(existing, args, transaction_date)
+            if moved is None:
+                return _response(404, "Transaction not found")
+            return _json_response(200, json.dumps(moved, default=_json_default))
+        case Keep():
+            item = _TRANSACTIONS_TABLE.update_transaction(year_month, sort_id, args)
+            return _json_response(200, json.dumps(item, default=_json_default))
 
 
 def _delete_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
@@ -2198,8 +2319,13 @@ def _delete_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
         return _response(400, "'items' array is required")
 
     for item in items:
-        if not item.get("yearMonth") or not item.get("sortId"):
+        if not isinstance(item, dict):
+            return _response(400, "Each item must be an object with yearMonth and sortId")
+        year_month, sort_id = item.get("yearMonth"), item.get("sortId")
+        if not isinstance(year_month, str) or not isinstance(sort_id, str) or not sort_id:
             return _response(400, "Each item must have yearMonth and sortId")
+        if not YEAR_MONTH_PATTERN.match(year_month):
+            return _response(400, "Invalid month format, expected YYYY-MM")
 
     override_active, err = _resolve_override(event, body)
     if err:
@@ -2233,12 +2359,17 @@ def _get_summary(event: dict[str, Any], now: datetime) -> dict[str, Any]:
 # --- Audit log ---
 
 
+# The largest number of entries that one read of the audit log returns.
+AUDIT_LOG_LIMIT_MAX = 200
+
+
 def _get_audit_log(event: dict[str, Any]) -> dict[str, Any]:
+    """Return the newest audit entries. The query `limit` is a whole number from 1 to AUDIT_LOG_LIMIT_MAX (10)."""
+
     limit_str = (event.get("queryStringParameters") or {}).get("limit", "10")
-    try:
-        limit = max(1, min(int(limit_str), 200))
-    except ValueError:
-        limit = 10
+    if not limit_str.isdigit() or not 1 <= int(limit_str) <= AUDIT_LOG_LIMIT_MAX:
+        return _response(400, f"limit must be a whole number from 1 to {AUDIT_LOG_LIMIT_MAX}")
+    limit = int(limit_str)
 
     entries = _AUDIT_LOG_TABLE.read_recent_entries(limit)
     return _json_response(200, json.dumps(entries, default=_json_default))
@@ -2251,39 +2382,65 @@ def _get_profiles() -> dict[str, Any]:
     return _json_response(200, json.dumps(_PROFILE_TABLE.list_profiles(), default=_json_default))
 
 
-def _post_profile(event: dict[str, Any]) -> dict[str, Any]:
+def _parse_birth_year_month(value: Any, now: datetime) -> str:
+    """Return a birth month, as YYYY-MM. Raise ValueError if it is not a real month, or it is after this month."""
+
+    birth_year_month = validate_birth_year_month(value)
+    if birth_year_month > _year_month_of(now):
+        raise ValueError("birthYearMonth must not be after the current month")
+    return birth_year_month
+
+
+def _check_person_name_free(name: str, person_id: str | None = None) -> dict[str, Any] | None:
+    """Return a 400 response if another person has `name`, with no regard to case. Else return None."""
+
+    for person in _PROFILE_TABLE.list_profiles():
+        same = str(person.get("name", "")).strip().casefold() == name.casefold()
+        if same and person["personId"] != person_id:
+            return _response(400, f"Someone in the household already has the name '{name}'")
+    return None
+
+
+def _post_profile(event: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Create a person. The body is `{name, birthYearMonth}`. The name must be free in the household."""
+
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
 
-    name = body.get("name", "")
-    if not name:
-        return _response(400, "name is required")
-    birth_year_month = body.get("birthYearMonth", "")
-    if not birth_year_month:
-        return _response(400, "birthYearMonth is required")
-
     try:
-        item = _PROFILE_TABLE.create_profile(name, birth_year_month)
+        name = parse_name(body.get("name"), "name")
+        birth_year_month = _parse_birth_year_month(body.get("birthYearMonth"), now)
     except ValueError as e:
         return _response(400, str(e))
+    err = _check_person_name_free(name)
+    if err:
+        return err
+
+    item = _PROFILE_TABLE.create_profile(name, birth_year_month)
     return _json_response(201, json.dumps(item, default=_json_default))
 
 
-def _put_profile(event: dict[str, Any], profile_id: str) -> dict[str, Any]:
+def _put_profile(event: dict[str, Any], profile_id: str, now: datetime) -> dict[str, Any]:
+    """Change the name or the birth month of a person. The body is `{name?, birthYearMonth?}`."""
+
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
-
-    name = body.get("name")
-    birth_year_month = body.get("birthYearMonth")
-    if name is None and birth_year_month is None:
+    if "name" not in body and "birthYearMonth" not in body:
         return _response(400, "name and/or birthYearMonth is required")
 
     try:
-        item = _PROFILE_TABLE.update_profile(profile_id, name=name, birth_year_month=birth_year_month)
+        name = parse_name(body["name"], "name") if "name" in body else None
+        birth_year_month = _parse_birth_year_month(body["birthYearMonth"], now) if "birthYearMonth" in body else None
     except ValueError as e:
         return _response(400, str(e))
+    if name is not None:
+        err = _check_person_name_free(name, profile_id)
+        if err:
+            return err
+
+    item = _PROFILE_TABLE.update_profile(profile_id, name=name, birth_year_month=birth_year_month)
     if item is None:
         return _response(404, "Profile not found")
     return _json_response(200, json.dumps(item, default=_json_default))
@@ -2358,10 +2515,12 @@ def _post_account(event: dict[str, Any]) -> dict[str, Any]:
     return _json_response(201, json.dumps(item, default=_json_default))
 
 
-def _put_account(event: dict[str, Any], account_id: str) -> dict[str, Any]:
+def _put_account(event: dict[str, Any], account_id: str, now: datetime) -> dict[str, Any]:
     """Change the given fields of an account.
 
-    See `parse_update_account_args` for the editable fields. The type of an account cannot change.
+    See `parse_update_account_args` for the editable fields. The type of an account cannot change. A change of the
+    asset classes also changes `removedAssetClasses`: a class that the request takes out gets the current month, and a
+    class that the request adds again loses its entry.
     """
 
     body = _parse_json_body(event)
@@ -2375,6 +2534,10 @@ def _put_account(event: dict[str, Any], account_id: str) -> dict[str, Any]:
         args = parse_update_account_args(body, existing)
     except ValueError as e:
         return _response(400, str(e))
+    args = replace(
+        args,
+        removed_asset_classes=resolve_removed_asset_classes(existing, args.asset_classes, _year_month_of(now)),
+    )
     match args.owners:
         case SetTo(value=owners):
             err = _check_owners_exist(owners)
@@ -2390,8 +2553,10 @@ def _put_account(event: dict[str, Any], account_id: str) -> dict[str, Any]:
     return _json_response(200, json.dumps(item, default=_json_default))
 
 
-def _deactivate_account(account_id: str) -> dict[str, Any]:
-    item = _ACCOUNT_TABLE.deactivate(account_id)
+def _deactivate_account(account_id: str, now: datetime) -> dict[str, Any]:
+    """Close an account. The current month in ET is the last month in which it counts."""
+
+    item = _ACCOUNT_TABLE.deactivate(account_id, _year_month_of(now))
     if item is None:
         return _response(404, "Account not found")
     return _json_response(200, json.dumps(item, default=_json_default))
@@ -2405,12 +2570,21 @@ def _reactivate_account(account_id: str) -> dict[str, Any]:
 
 
 def _post_accounts_reorder(event: dict[str, Any]) -> dict[str, Any]:
+    """Set the order of the accounts. The body is `{order: [accountId, ...]}`.
+
+    The list must name each account once, active and inactive, and nothing else. A write for an unknown id would make
+    a new item, so a bad list gets a 400 and changes nothing.
+    """
+
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
     order = body.get("order")
     if not isinstance(order, list) or not all(isinstance(a, str) for a in order):
         return _response(400, "'order' must be a list of accountId strings")
+    known = [str(a["accountId"]) for a in _ACCOUNT_TABLE.get_all_accounts()]
+    if len(order) != len(set(order)) or set(order) != set(known):
+        return _response(400, "'order' must list each account once, active and inactive")
     _ACCOUNT_TABLE.reorder(order)
     return _json_response(200, json.dumps(_ACCOUNT_TABLE.get_all_accounts(), default=_json_default))
 
@@ -2419,7 +2593,7 @@ def _post_accounts_reorder(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def _reject_future_or_malformed_month(year_month: str, now: datetime) -> dict[str, Any] | None:
-    """Return a 400 response if `year_month` is malformed or in the future, else None."""
+    """Return a 400 response if `year_month` is not a real month as YYYY-MM, or is in the future. Else return None."""
 
     if not YEAR_MONTH_PATTERN.match(year_month):
         return _response(400, "Invalid month format, expected YYYY-MM")
@@ -2442,11 +2616,20 @@ def _get_networth_month(year_month: str, now: datetime) -> dict[str, Any]:
     return _json_response(200, json.dumps({"yearMonth": year_month, "rows": rows}, default=_json_default))
 
 
+# The largest value of one class: one trillion dollars, in millionths. DynamoDB cannot store a much larger number.
+NETWORTH_VALUE_MAX = 10**18
+
+
 def _post_networth_month(event: dict[str, Any], year_month: str, now: datetime) -> dict[str, Any]:
     """Merge the balance rows of one month.
 
     The body is `{rows: [{accountId, note?, classes: [{assetClass, value: number | null}, ...]}]}`. See
-    `NetWorthSnapshotTable.upsert_snapshot_record` for the merge rules. An unknown accountId or asset class is rejected.
+    `NetWorthSnapshotTable.upsert_snapshot_record` for the merge rules. The server refuses:
+
+    - an unknown accountId, an account that is in two rows, and a class that is in one row two times;
+    - a value for a class that the account does not hold, did not hold before, and has no value for in this month;
+    - a new value for an inactive account in a month after its last month;
+    - a value below 0 or above NETWORTH_VALUE_MAX, and a note longer than 1000 characters.
     """
 
     err = _reject_future_or_malformed_month(year_month, now)
@@ -2461,21 +2644,46 @@ def _post_networth_month(event: dict[str, Any], year_month: str, now: datetime) 
         return _response(400, "rows array is required")
 
     accounts_by_id = {a["accountId"]: a for a in _ACCOUNT_TABLE.get_all_accounts()}
+    stored_classes: dict[str, set[str]] | None = None
+
+    def stored_for(account_id: str) -> set[str]:
+        """Return the classes with a stored value in this month for one account. The first call reads the month."""
+
+        nonlocal stored_classes
+        if stored_classes is None:
+            stored_classes = {
+                str(r["accountId"]): set(r.get("byAssetClass") or {})
+                for r in _NETWORTH_SNAPSHOT_TABLE.get_snapshot_for_month(year_month)
+            }
+        return stored_classes.get(account_id, set())
+
     unknown: list[str] = []
+    seen_accounts: set[str] = set()
     upsert_rows: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict) or "accountId" not in row or "classes" not in row:
             return _response(400, "each row must have accountId and classes")
         account_id = row["accountId"]
-        if account_id not in accounts_by_id:
+        if not isinstance(account_id, str) or not account_id:
+            return _response(400, "accountId must be a non-empty string")
+        if account_id in seen_accounts:
+            return _response(400, f"account {account_id} is in more than one row")
+        seen_accounts.add(account_id)
+        account = accounts_by_id.get(account_id)
+        if account is None:
             unknown.append(account_id)
             continue
 
         note = row.get("note")
         if note is not None and not isinstance(note, str):
             return _response(400, f"note for account {account_id} must be a string or null")
-        if isinstance(note, str) and len(note) > 1000:
+        if isinstance(note, str) and len(note.strip()) > 1000:
             return _response(400, f"note for account {account_id} must be 1000 characters or fewer")
+
+        # A class can have a value when the account holds it now, held it before, or has a value for it this month.
+        held = set(account.get("assetClasses", [])) | set(account.get("removedAssetClasses") or {})
+        last_month = account.get("deactivatedYearMonth")
+        closed = not account.get("active", True) and isinstance(last_month, str) and year_month > last_month
 
         class_list = row["classes"]
         if not isinstance(class_list, list):
@@ -2489,14 +2697,21 @@ def _post_networth_month(event: dict[str, Any], year_month: str, now: datetime) 
                 validate_asset_class(asset_class)
             except ValueError as e:
                 return _response(400, str(e))
+            if asset_class in classes:
+                return _response(400, f"class {asset_class} is in the row of account {account_id} more than once")
             value = entry["value"]
             if value is None:
                 classes[asset_class] = None  # clear this class
                 continue
             if isinstance(value, bool) or not isinstance(value, int):
                 return _response(400, f"value for {account_id}/{asset_class} must be an integer or null")
-            if value < 0:
-                return _response(400, f"value for {account_id}/{asset_class} must be >= 0")
+            if not 0 <= value <= NETWORTH_VALUE_MAX:
+                return _response(400, f"value for {account_id}/{asset_class} must be from 0 to {NETWORTH_VALUE_MAX}")
+            if asset_class not in held and asset_class not in stored_for(account_id):
+                return _response(400, f"account {account_id} does not hold the class {asset_class}")
+            # A value that this month stores already stays editable, so an old record can still change.
+            if closed and asset_class not in stored_for(account_id):
+                return _response(400, f"account {account_id} is inactive after {last_month}")
             classes[asset_class] = value
 
         upsert_row: dict[str, Any] = {"accountId": account_id, "classes": classes}
@@ -2528,15 +2743,28 @@ def _get_networth_history() -> dict[str, Any]:
 # --- Helpers ---
 
 
+class _BadRequestError(Exception):
+    """A request that the handler cannot read, such as a body that is not a JSON object. The handler returns a 400."""
+
+
 def _parse_json_body(event: dict[str, Any]) -> dict[str, Any] | None:
-    """Parse the JSON body of an API Gateway event. It decodes base64 when the body needs it."""
+    """Parse the JSON body of an API Gateway event. It decodes base64 when the body needs it.
+
+    Return None for an empty body. Raise _BadRequestError for a body that is not a JSON object.
+    """
 
     raw_body = event.get("body", "")
     if event.get("isBase64Encoded") and raw_body:
         raw_body = base64.b64decode(raw_body).decode("utf-8")
     if not raw_body:
         return None
-    return json.loads(raw_body)
+    try:
+        body = json.loads(raw_body)
+    except json.JSONDecodeError:
+        raise _BadRequestError("The request body is not valid JSON") from None
+    if not isinstance(body, dict):
+        raise _BadRequestError("The request body must be a JSON object")
+    return body
 
 
 def _extract_user(event: dict[str, Any]) -> dict[str, str]:

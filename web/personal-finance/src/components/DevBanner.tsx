@@ -1,56 +1,74 @@
 import { useState } from "react";
 import { IS_DEV } from "../dev";
 import { clearSimulatedDate, getSimulatedDate, setSimulatedDate } from "../simulated_date";
+import Button from "../ui/Button";
+import { cx } from "../ui/cx";
+import TextInput from "../ui/TextInput";
+import styles from "./DevBanner.module.css";
 
+/** The thin strip above the shell in dev mode, with the control for a simulated date. */
 export default function DevBanner() {
     const current = getSimulatedDate();
     const [draft, setDraft] = useState<string>(current ?? "");
+    const [problem, setProblem] = useState<string | null>(null);
 
     if (!IS_DEV) return null;
 
     const simulating = current !== null;
 
-    // Future-only: simulating into the past would let densification cold-start at
-    // an earlier year-month and write spurious $0 rows that persist after the sim
-    // clears. Backend rejects past dates anyway; this gives immediate UI feedback.
+    // Only today or a later date. A past date would let densify start at an earlier month and write $0
+    // rows that stay after the simulation clears. The backend also refuses a past date.
     const todayIso = new Date().toISOString().slice(0, 10);
 
     const apply = () => {
         const trimmed = draft.trim();
         if (!trimmed) return;
         if (trimmed < todayIso) {
-            window.alert(`Simulated date must be today (${todayIso}) or later.`);
+            setProblem(`The simulated date must be today (${todayIso}) or later.`);
             return;
         }
+        setProblem(null);
         setSimulatedDate(trimmed);
     };
 
     return (
-        <div className={`dev-banner${simulating ? " dev-banner-simulating" : ""}`}>
-            <span className="dev-banner-text">DEV MODE</span>
-            <label className="dev-banner-sim">
-                Simulate date:
-                <input
+        <div className={cx(styles.banner, simulating && styles.simulating)}>
+            <span className={styles.badge}>Dev mode</span>
+            <div className={styles.sim}>
+                <label htmlFor="dev-simulated-date">Simulate date</label>
+                <TextInput
+                    id="dev-simulated-date"
                     type="date"
+                    size="row"
                     min={todayIso}
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    invalid={problem !== null}
+                    className={styles.date}
+                    onChange={(e) => {
+                        setDraft(e.target.value);
+                        setProblem(null);
+                    }}
                     onKeyDown={(e) => {
                         if (e.key === "Enter") apply();
                     }}
                 />
-                <button className="small-btn" onClick={apply}>
+                <Button size="row" onClick={apply}>
                     Apply
-                </button>
+                </Button>
                 {simulating && (
                     <>
-                        <span className="dev-banner-sim-active">simulating {current}</span>
-                        <button className="small-btn" onClick={clearSimulatedDate}>
+                        <span className={styles.active}>Simulating {current}</span>
+                        <Button size="row" onClick={clearSimulatedDate}>
                             Clear
-                        </button>
+                        </Button>
                     </>
                 )}
-            </label>
+                {problem && (
+                    <span role="alert" className={styles.problem}>
+                        {problem}
+                    </span>
+                )}
+            </div>
         </div>
     );
 }

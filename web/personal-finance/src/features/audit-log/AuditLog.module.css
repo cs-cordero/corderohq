@@ -1,0 +1,51 @@
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+}
+
+/* The text in place of the content while the data loads, or when the log has no entry. */
+.muted {
+    margin: 0;
+    color: var(--muted);
+}
+
+.limitField {
+    width: 220px;
+}
+
+.table {
+    min-width: 1000px;
+}
+
+.entry > td {
+    vertical-align: top;
+}
+
+/* An entry that the admin override made. The colour goes on the cells, so it also shows on a striped row. */
+.overrideRow > td {
+    background: var(--warn-bg);
+}
+
+.when,
+.month {
+    white-space: nowrap;
+}
+
+.tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.changes {
+    max-width: 360px;
+    color: var(--muted);
+    font-size: var(--text-small);
+    overflow-wrap: anywhere;
+}
+
+.deleted {
+    color: var(--muted);
+    font-style: italic;
+}

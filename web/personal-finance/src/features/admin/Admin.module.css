@@ -1,0 +1,55 @@
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+}
+
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 640px;
+}
+
+.sectionTitle {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 400;
+}
+
+.hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.field {
+    max-width: 420px;
+}
+
+.done {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--save);
+    font-size: var(--text-small);
+}
+
+.preview {
+    padding: 14px 16px;
+    border: 1px solid var(--warn);
+    background: var(--warn-bg);
+}
+
+.previewTitle {
+    margin: 0 0 8px;
+}
+
+.previewList {
+    margin: 0;
+    padding-left: 20px;
+}
+
+.warn {
+    color: var(--warn);
+}

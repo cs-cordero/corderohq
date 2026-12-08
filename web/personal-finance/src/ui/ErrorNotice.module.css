@@ -1,0 +1,18 @@
+.notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--warn);
+    background: var(--warn-bg);
+}
+
+/* A dev error has a stack with many lines. */
+.text {
+    flex: 1 1 360px;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

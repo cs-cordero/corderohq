@@ -16,6 +16,7 @@ from corderohq.accounts import (
     parse_create_account_args,
     parse_loan_terms,
     parse_update_account_args,
+    resolve_removed_asset_classes,
     resolve_target_year,
     validate_account_number_last_four,
     validate_account_type,
@@ -251,6 +252,16 @@ class TestParseCreateAccountArgs:
         with pytest.raises(ValueError, match="notes must be a string or null"):
             parse_create_account_args(_body("checking", notes=5))
 
+    def test_rejects_a_long_name_or_long_notes(self) -> None:
+        with pytest.raises(ValueError, match="name must be at most 100 characters"):
+            parse_create_account_args(_body("checking") | {"name": "x" * 101})
+        with pytest.raises(ValueError, match="notes must be at most 1000 characters"):
+            parse_create_account_args(_body("checking", notes="x" * 1001))
+
+    def test_strips_the_notes_and_drops_blank_notes(self) -> None:
+        assert parse_create_account_args(_body("checking", notes="  n  ")).notes == "n"
+        assert parse_create_account_args(_body("checking", notes="   ")).notes is None
+
 
 def _stored(account_type: str, **fields: Any) -> dict[str, Any]:
     return {"accountId": "a1", "name": "A", "accountType": account_type, **fields}
@@ -285,13 +296,19 @@ class TestParseUpdateAccountArgs:
         assert args.sort_order == SetTo(3)
         assert args.notes == SetTo("n")
 
-    def test_null_notes_removes_them(self) -> None:
-        assert parse_update_account_args({"notes": None}, _stored("checking")).notes == Remove()
+    @pytest.mark.parametrize("notes", [None, "", "   "])
+    def test_null_or_blank_notes_remove_them(self, notes: object) -> None:
+        assert parse_update_account_args({"notes": notes}, _stored("checking")).notes == Remove()
+
+    def test_strips_the_notes(self) -> None:
+        assert parse_update_account_args({"notes": "  n  "}, _stored("checking")).notes == SetTo("n")
 
     @pytest.mark.parametrize(
         ("body", "message"),
         [
-            ({"name": "  "}, "must not be empty"),
+            ({"name": "  "}, "name is required"),
+            ({"name": "x" * 101}, "name must be at most 100 characters"),
+            ({"notes": "x" * 1001}, "notes must be at most 1000 characters"),
             ({"owners": []}, "owners must be a non-empty list"),
             ({"excludedFromNetWorth": "yes"}, "excludedFromNetWorth must be a boolean"),
             ({"sortOrder": True}, "sortOrder must be an integer"),
@@ -333,6 +350,21 @@ class TestParseUpdateAccountArgs:
             {"assetClasses": ["target_date"], "targetYear": 2055}, _stored("brokerage", assetClasses=["cash"])
         )
         assert args.target_year == SetTo(2055)
+
+    def test_no_change_of_the_classes_keeps_the_removed_classes(self) -> None:
+        stored = _stored("brokerage", assetClasses=["cash"], removedAssetClasses={"bonds": "2026-01"})
+        assert resolve_removed_asset_classes(stored, Keep(), "2026-06") == Keep()
+        assert resolve_removed_asset_classes(stored, SetTo([AssetClass.CASH]), "2026-06") == Keep()
+
+    def test_a_removed_class_gets_the_month(self) -> None:
+        stored = _stored("brokerage", assetClasses=["cash", "bonds"], removedAssetClasses={"real_estate": "2025-02"})
+        change = resolve_removed_asset_classes(stored, SetTo([AssetClass.CASH]), "2026-06")
+        assert change == SetTo({"bonds": "2026-06", "real_estate": "2025-02"})
+
+    def test_a_class_that_the_user_adds_again_loses_its_entry(self) -> None:
+        stored = _stored("brokerage", assetClasses=["cash"], removedAssetClasses={"bonds": "2026-01"})
+        change = resolve_removed_asset_classes(stored, SetTo([AssetClass.CASH, AssetClass.BONDS]), "2026-06")
+        assert change == Remove()
 
     def test_a_stored_year_stays_with_target_date(self) -> None:
         stored = _stored("401k", assetClasses=["target_date"], targetYear=2050)
@@ -472,7 +504,7 @@ class TestValidateLoanTerms:
         with pytest.raises(ValueError, match="monthlyPayment"):
             validate_loan_terms(terms, amortizing=True)
 
-    @pytest.mark.parametrize("payoff", ["2045", "2045-6", "not-a-date", 204506])
+    @pytest.mark.parametrize("payoff", ["2045", "2045-6", "not-a-date", 204506, "2045-00", "2045-13"])
     def test_rejects_bad_payoff(self, payoff: object) -> None:
         terms = self._valid()
         terms["payoffYearMonth"] = payoff

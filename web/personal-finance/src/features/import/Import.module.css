@@ -1,0 +1,336 @@
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+}
+
+/* The text in place of the content while the data loads. */
+.loading {
+    margin: 0;
+    color: var(--muted);
+}
+
+/* The step indicator in the page header. */
+.steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: var(--target);
+    box-sizing: border-box;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.pastStep {
+    color: var(--ink);
+}
+
+.currentStep {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--bg);
+}
+
+.stepNumber {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+/* The Upload step. */
+.hintBlock {
+    margin: 0;
+    max-width: 720px;
+    color: var(--muted);
+}
+
+.upload {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 720px;
+}
+
+.fileField {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* The file input has no look of its own. Its label is the drop zone, and the label shows the focus. */
+.fileInput {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+.drop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 160px;
+    padding: 20px;
+    border: 1.5px dashed var(--line);
+    text-align: center;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.drop:hover,
+.dragging {
+    border-color: var(--accent);
+    background: var(--tint);
+}
+
+.fileInput:focus-visible + .drop {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.dropIcon {
+    color: var(--muted);
+}
+
+.dropHint {
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.uploadButtons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* The strip with the facts of the file. */
+.fileStrip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 24px;
+    padding: 14px 0;
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--line);
+}
+
+.facts {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: 6px 24px;
+    margin: 0;
+}
+
+.fact {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+.fact dt {
+    color: var(--muted);
+}
+
+.fact dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.stripButtons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* "Flip all signs" while the signs are flipped. */
+.stripButtons .pressed {
+    border-color: var(--accent);
+}
+
+.signText {
+    margin: -12px 0 0;
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+/* One table of the review. */
+.tableSection {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.tableHead {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tableTitle {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 400;
+}
+
+.tableNote {
+    margin: 0;
+    max-width: 720px;
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.emptyTable {
+    margin: 0;
+    padding: 14px 0;
+    border-top: 1px solid var(--ink);
+    color: var(--muted);
+}
+
+.table {
+    min-width: 1080px;
+}
+
+.actionColumn {
+    width: 40px;
+}
+
+.dateColumn {
+    width: 70px;
+}
+
+.amountColumn {
+    width: 110px;
+}
+
+.typeColumn {
+    width: 140px;
+}
+
+.controlColumn {
+    width: 180px;
+}
+
+/* A row with controls is lower than a text row. */
+.table .importRow > :is(th, td) {
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.visuallyHidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* The flag under a row of For review. It has the background of its row. */
+.table tr.flagRow > td {
+    padding: 0 10px 10px;
+    border-bottom: 1px solid var(--soft);
+}
+
+.stripe {
+    background: var(--stripe);
+}
+
+.flag {
+    display: flex;
+    flex-direction: column;
+    max-width: 680px;
+    border: 1px solid var(--accent);
+    background: var(--bg);
+}
+
+.flagTitle {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    color: var(--accent);
+    font-size: var(--text-small);
+    font-weight: 500;
+}
+
+.flagWarn {
+    border-color: var(--warn);
+}
+
+.flagWarn .flagTitle {
+    color: var(--warn);
+}
+
+.flagBody {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 8px 12px;
+}
+
+.flagDetail {
+    flex: 1 1 300px;
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.flagButtons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+}
+
+.flagHint {
+    color: var(--warn);
+    font-size: var(--text-small);
+}
+
+.flagButtons .accept {
+    min-width: 84px;
+    border-color: var(--ink);
+}
+
+/* The Done step. */
+.done {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 20px 0;
+    border-top: 1px solid var(--ink);
+}
+
+.doneText {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    font-size: 18px;
+}
+
+.doneIcon {
+    flex: none;
+    color: var(--save);
+}
+
+.doneButtons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}

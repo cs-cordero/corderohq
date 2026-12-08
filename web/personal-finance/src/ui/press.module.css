@@ -1,0 +1,69 @@
+/*
+ * The surface of a button. A button sets `--face` to its colour. The surface draws a soft gradient: the
+ * top is that colour, and the bottom is a little darker. On hover, the whole button grows a little. On
+ * press, the button shrinks a little below its normal size. After the press, `pressRelease.ts` sets
+ * `data-released`, and the button moves smoothly back to its next size.
+ *
+ * A button can also set `--press-shade`: how much darker the bottom is. The default is 11%.
+ *
+ * This file can load after the file of the button, so it must not set `--face` or `--press-shade`. It
+ * reads them with a fallback value.
+ */
+.surface {
+    background-color: var(--face, var(--button-face));
+    /* The top 40% is the true colour. The darker part starts there and ends at the bottom edge. */
+    background-image: linear-gradient(
+        var(--face, var(--button-face)) 40%,
+        color-mix(in oklab, var(--face, var(--button-face)), black var(--press-shade, 11%)) 100%
+    );
+    box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+
+.surface:hover:not(:disabled) {
+    box-shadow: 0 2px 6px rgb(0 0 0 / 12%);
+    transform: scale(1.02);
+}
+
+.surface:active:not(:disabled) {
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 20%);
+    transform: scale(0.98);
+}
+
+.surface[data-released] {
+    transition: transform 300ms ease-out;
+}
+
+/* A button with no background, such as the dismiss button of the save bar. */
+.flat {
+    background: transparent;
+    box-shadow: none;
+}
+
+.flat:hover:not(:disabled),
+.flat:active:not(:disabled) {
+    box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .surface:hover:not(:disabled),
+    .surface:active:not(:disabled) {
+        transform: none;
+    }
+}
+
+/*
+ * On a touch screen, each button takes taps in an area of at least 44 × 44px, the size that Apple and
+ * Google recommend for a finger. An invisible layer goes past the edges of a smaller button. The visible
+ * size stays the same.
+ */
+@media (pointer: coarse) {
+    .surface {
+        position: relative;
+    }
+
+    .surface::after {
+        content: "";
+        position: absolute;
+        inset: min(0px, calc((100% - 44px) / 2)) min(0px, calc((100% - 44px) / 2));
+    }
+}

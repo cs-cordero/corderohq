@@ -1,0 +1,84 @@
+/* The box has the border, so that the currency symbol sits inside it. */
+.box {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: var(--text);
+    cursor: text;
+}
+
+.box:has(.input:focus-visible) {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.row {
+    height: 36px;
+    padding: 0 10px;
+}
+
+.form {
+    height: 40px;
+}
+
+.page {
+    height: 44px;
+}
+
+/* The value differs from the saved value. The inset shadow makes the border 2px wide, with no change to the size. */
+.changed {
+    border-color: var(--accent);
+}
+
+.changed:not(:has(.input[aria-invalid="true"])) {
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* The value has a problem. This border wins over the accent border. */
+.box:has(.input[aria-invalid="true"]) {
+    border-color: var(--warn);
+}
+
+.box:has(.input:disabled) {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.symbol {
+    flex: none;
+    color: var(--muted);
+}
+
+.input {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: inherit;
+    text-align: right;
+}
+
+/* The box draws the focus ring, so the input itself has none. This selector wins over the general
+   `:focus-visible` rule of base.css, which loads after this file. */
+.input:focus-visible {
+    outline: none;
+}
+
+/* With `allowBlank` off, an empty box shows a gray 0.00. */
+.input::placeholder {
+    color: var(--placeholder);
+    opacity: 1;
+}
+
+.input:disabled {
+    cursor: not-allowed;
+}

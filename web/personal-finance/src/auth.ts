@@ -28,7 +28,8 @@ export function redirectToLogin(): void {
             response_type: "code",
             client_id: getConfig().clientId,
             redirect_uri: getConfig().appUrl + getConfig().callbackPath,
-            scope: "openid email",
+            // "profile" puts `given_name` into the ID token. The app client must permit this scope.
+            scope: "openid email profile",
             code_challenge_method: "S256",
             code_challenge: challenge,
         });
@@ -191,6 +192,24 @@ function decodeJwtPayload(token: string): unknown {
     } catch {
         return null;
     }
+}
+
+/**
+ * Return the name of the signed-in user for display: the `given_name` claim of the ID token, else the
+ * `email` claim, else the `cognito:username` claim. An admin sets `given_name` on the Cognito user. The
+ * access token holds none of these claims, so this reads the ID token. Returns null if the user is not
+ * signed in or the token holds none of the claims.
+ */
+export function getCurrentUserName(): string | null {
+    const token = sessionStorage.getItem("id_token");
+    if (!token) return null;
+    const payload = decodeJwtPayload(token);
+    if (!isPlainObject(payload)) return null;
+    for (const claim of ["given_name", "email", "cognito:username"]) {
+        const value = payload[claim];
+        if (typeof value === "string" && value) return value;
+    }
+    return null;
 }
 
 /**

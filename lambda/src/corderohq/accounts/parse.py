@@ -15,10 +15,11 @@ from corderohq.accounts.types import (
     NewAccount,
     UpdateAccountArgs,
 )
-from corderohq.common import FieldChange, Keep, Remove, SetTo
+from corderohq.common import FieldChange, Keep, Remove, SetTo, parse_name
 from corderohq.util import YEAR_MONTH_PATTERN
 
 _LOAN_TERMS_FIELDS = ("interestRate", "monthlyPayment", "payoffYearMonth")
+NOTES_MAX_LENGTH = 1000
 _EDITABLE_ACCOUNT_KEYS = (
     "name",
     "assetClasses",
@@ -75,17 +76,13 @@ def parse_create_account_args(payload: Mapping[str, Any]) -> CreateAccountArgs:
         case _:
             assert_never(account_type)
 
-    name = payload.get("name")
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError("name is required")
+    name = parse_name(payload.get("name"), "name")
     excluded = payload.get("excludedFromNetWorth", False)
     if not isinstance(excluded, bool):
         raise ValueError("excludedFromNetWorth must be a boolean")
-    notes = payload.get("notes")
-    if notes is not None and not isinstance(notes, str):
-        raise ValueError("notes must be a string or null")
+    notes = _parse_notes(payload.get("notes"))
     return CreateAccountArgs(
-        name=name.strip(),
+        name=name,
         owners=validate_owners(payload.get("owners")),
         excluded_from_net_worth=excluded,
         notes=notes,
@@ -153,6 +150,31 @@ def parse_update_account_args(payload: Mapping[str, Any], existing: Mapping[str,
     )
 
 
+def resolve_removed_asset_classes(
+    existing: Mapping[str, Any], asset_classes: Keep | SetTo[list[AssetClass]], year_month: str
+) -> FieldChange[dict[str, str]]:
+    """Return the change to `removedAssetClasses`, from the asset classes that the account has after the update.
+
+    `removedAssetClasses` maps each asset class that the account no longer holds to the last month in which it counts.
+    A class that the update takes out gets `year_month`. A class that the update adds again loses its entry. An empty
+    map removes the attribute.
+    """
+
+    match asset_classes:
+        case Keep():
+            return Keep()
+        case SetTo(value=new_classes):
+            new = {str(c) for c in new_classes}
+            stored: dict[str, str] = dict(existing.get("removedAssetClasses") or {})
+            removed = {c: month for c, month in stored.items() if c not in new}
+            for c in existing.get("assetClasses", []):
+                if c not in new:
+                    removed[c] = year_month
+            if removed == stored:
+                return Keep()
+            return SetTo(dict(sorted(removed.items()))) if removed else Remove()
+
+
 def _parse_cash_flow_role_change(payload: Mapping[str, Any]) -> FieldChange[CashFlowRole]:
     """Return the change to `cashFlowRole`. A null value removes it, and the type default applies."""
 
@@ -172,14 +194,11 @@ def _parse_account_number_last_four_change(payload: Mapping[str, Any]) -> FieldC
 
 
 def _parse_name_change(payload: Mapping[str, Any]) -> Keep | SetTo[str]:
-    """Return the change to `name`. A name must be a string that is not empty."""
+    """Return the change to `name`. A name must be a string of 1 to NAME_MAX_LENGTH characters."""
 
     if "name" not in payload:
         return Keep()
-    name = payload["name"]
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError("Account name must not be empty")
-    return SetTo(name.strip())
+    return SetTo(parse_name(payload["name"], "name"))
 
 
 def _parse_bool_change(payload: Mapping[str, Any], key: str) -> Keep | SetTo[bool]:
@@ -203,17 +222,29 @@ def _parse_sort_order_change(payload: Mapping[str, Any]) -> Keep | SetTo[int]:
     return SetTo(sort_order)
 
 
+def _parse_notes(value: Any) -> str | None:
+    """Return the notes without outer white space, or None for null or blank notes.
+
+    Raise ValueError if the value is not a string, or is longer than NOTES_MAX_LENGTH.
+    """
+
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("notes must be a string or null")
+    notes = value.strip()
+    if len(notes) > NOTES_MAX_LENGTH:
+        raise ValueError(f"notes must be at most {NOTES_MAX_LENGTH} characters")
+    return notes or None
+
+
 def _parse_notes_change(payload: Mapping[str, Any]) -> FieldChange[str]:
-    """Return the change to `notes`. A null value removes the notes."""
+    """Return the change to `notes`. Null or blank notes remove the notes."""
 
     if "notes" not in payload:
         return Keep()
-    notes = payload["notes"]
-    if notes is None:
-        return Remove()
-    if not isinstance(notes, str):
-        raise ValueError("notes must be a string or null")
-    return SetTo(notes)
+    notes = _parse_notes(payload["notes"])
+    return Remove() if notes is None else SetTo(notes)
 
 
 def _resolve_target_year_change(
@@ -335,7 +366,7 @@ def validate_loan_terms(loan_terms: Any, amortizing: bool) -> dict[str, Any] | N
 
     payoff = loan_terms["payoffYearMonth"]
     if not isinstance(payoff, str) or not YEAR_MONTH_PATTERN.match(payoff):
-        raise ValueError("loanTerms.payoffYearMonth must be a YYYY-MM string")
+        raise ValueError("loanTerms.payoffYearMonth must be a real month, as YYYY-MM")
 
     return {
         "interestRate": interest_rate,
