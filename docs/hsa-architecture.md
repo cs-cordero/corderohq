@@ -25,7 +25,7 @@ infra/                  AWS CDK infrastructure (TypeScript)
 lambda/                 Lambda function code (Python 3.13)
     src/                Source code
     tests/              Unit tests
-    scripts/            Utility scripts (bulk upload, dry run)
+    scripts/            Scripts for the dev data of the personal finance app
 web/hsa/                Static web UI (HTML/CSS/JS)
 docs/                   Documentation
 ```
