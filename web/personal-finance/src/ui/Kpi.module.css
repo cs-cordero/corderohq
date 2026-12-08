@@ -11,20 +11,33 @@
     grid-template-columns: repeat(var(--kpi-count), minmax(0, 1fr));
 }
 
-/* Four KPIs go to 2 × 2. Each other count goes to one column. */
+/* Below 800px, the KPIs wrap onto more rows. Each KPI keeps about 160px. Four KPIs go to 2 × 2.
+   Three and five KPIs go to three columns, and then to two columns. The KPIs never go to one column.
+   A KPI in the right column opens its help bubble to the left, so the bubble stays on the screen. */
 @container kpi-row (max-width: 799px) {
     .row {
-        grid-template-columns: minmax(0, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .row[data-count="4"] {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+    .kpi:nth-child(even) .tip > [role="note"] {
+        right: -4px;
+        left: auto;
     }
 }
 
-@container kpi-row (max-width: 399px) {
-    .row[data-count="4"] {
-        grid-template-columns: minmax(0, 1fr);
+@container kpi-row (min-width: 480px) and (max-width: 799px) {
+    .row:is([data-count="3"], [data-count="5"]) {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .row:is([data-count="3"], [data-count="5"]) > .kpi:nth-child(even) .tip > [role="note"] {
+        right: auto;
+        left: -4px;
+    }
+
+    .row:is([data-count="3"], [data-count="5"]) > .kpi:nth-child(3n) .tip > [role="note"] {
+        right: -4px;
+        left: auto;
     }
 }
 
@@ -62,14 +75,14 @@
     color: var(--warn);
 }
 
-/* On a phone the KPIs are always in two columns, as in the mobile mockups. Each KPI has a thin rule below. */
+/* On a phone each KPI has a thin rule below. The container rules above set the columns. A phone in
+   portrait gets two columns, as in the mobile mockups. */
 @media (max-width: 760px) {
     .frame {
         border-bottom: 0;
     }
 
-    .row.row {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+    .row {
         column-gap: 16px;
     }
 
@@ -77,11 +90,5 @@
         gap: 6px;
         padding: 14px 0;
         border-bottom: 1px solid var(--line);
-    }
-
-    /* A KPI in the right column opens its help bubble to the left, so the bubble stays on the screen. */
-    .kpi:nth-child(even) .tip > [role="note"] {
-        right: -4px;
-        left: auto;
     }
 }

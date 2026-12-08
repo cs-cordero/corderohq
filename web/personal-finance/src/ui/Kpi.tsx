@@ -11,8 +11,8 @@ interface KpiRowProps {
 }
 
 /**
- * A row of KPIs with an ink rule above. On a narrow screen, four KPIs go to 2 × 2 and then to one
- * column. Three KPIs go to one column. The rows are always full, with no KPI alone on a row.
+ * A row of KPIs with an ink rule above. In a narrow row, the KPIs wrap onto more rows. Four KPIs go to
+ * 2 × 2. Three and five KPIs go to three columns, and then to two columns. The KPIs never go to one column.
  */
 export function KpiRow({ label, children }: KpiRowProps) {
     const count = Children.count(children);
