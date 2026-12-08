@@ -22,19 +22,19 @@
 .brandRow {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
 }
 
 .brandMark {
     display: block;
-    width: 28px;
-    height: 28px;
+    width: 34px;
+    height: 34px;
 }
 
 .brand {
     font-family: var(--font-display);
     font-weight: 600;
-    font-size: 18px;
+    font-size: 22px;
     letter-spacing: -0.01em;
     line-height: 1;
     /* Trim the line box to the cap height, so the word centres optically against the owl. */
