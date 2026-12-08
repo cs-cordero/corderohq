@@ -17,7 +17,6 @@ usual tasks.
 - `web/` — All frontend source, one folder for each app
     - `web/hsa/` — Static frontend for the HSA app
     - `web/root/` — Static landing page for corderohq.com
-    - `web/math/` — Static math quiz page
     - `web/personal-finance/` — React frontend for the personal finance app
     - `web/shared/` — Assets that every frontend uses, such as the favicon
 - `docs/` — Project documentation
