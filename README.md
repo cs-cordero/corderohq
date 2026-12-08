@@ -1,4 +1,4 @@
-# corderohq
+# <img src="web/shared/favicon.svg" alt="" width="32" height="32" align="center"> corderohq
 
 Personal tools for the Cordero family. They all run on AWS. One repository holds them all.
 
