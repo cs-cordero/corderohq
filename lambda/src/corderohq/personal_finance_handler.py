@@ -82,7 +82,6 @@ from corderohq.budget.targets import parse_replace_targets, parse_update_targets
 from corderohq.budget.transaction_args import (
     CreateTransactionArgs,
     parse_create_transaction_args,
-    parse_transaction_date,
     parse_update_transaction_args,
 )
 from corderohq.budget.treatment import BudgetTreatment, Classification, parse_classification
@@ -103,6 +102,8 @@ _PROFILE_TABLE = ProfileTable(get_env_var("PROFILE_TABLE_NAME"))
 _ACCOUNT_TABLE = AccountTable(get_env_var("ACCOUNT_TABLE_NAME"))
 _NETWORTH_SNAPSHOT_TABLE = NetWorthSnapshotTable(get_env_var("NETWORTH_SNAPSHOT_TABLE_NAME"))
 _STAGE = get_env_var("STAGE")
+# The text of the 400 for a CSV file with no row that the upload can read. The Import page then shows its empty state.
+NO_ROWS_MESSAGE = "The file has no transactions"
 
 _SECURITY_HEADERS = {
     "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
@@ -1917,8 +1918,7 @@ def _post_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
         return _response(400, "Request body is required")
 
     try:
-        year_month = parse_transaction_date(body.get("transactionDate"))[:7]
-        new = parse_create_transaction_args(body, year_month=year_month)
+        new = parse_create_transaction_args(body)
     except ValueError as e:
         return _response(400, str(e))
     err = _check_account_exists(new.account_id) or _check_category(new.classification.category_id)
@@ -1928,7 +1928,7 @@ def _post_transaction(event: dict[str, Any], now: datetime) -> dict[str, Any]:
     override_active, err = _resolve_override(event, body)
     if err:
         return err
-    err = _check_year_month_editable(year_month, override_active, now)
+    err = _check_year_month_editable(new.year_month, override_active, now)
     if err:
         return err
 
@@ -1951,9 +1951,10 @@ def _validate_commit_rows(
 ) -> list[dict[str, Any]]:
     """Return the issues of each row for /transactions/commit and /transactions/upload.
 
-    Each row is `(classification, transactionDate)`. Each result is `{index, issues}`, and each issue is a RowIssue
-    value. `missing_category` applies to a BUDGET_IMPACTING row with no known category, and to an OFF_BUDGET row with
-    a category that does not exist. An override suppresses `locked_month`.
+    Each row is `(classification, transactionDate)`. `valid_category_ids` holds the active categories. Each result is
+    `{index, issues}`, and each issue is a RowIssue value. `missing_category` applies to a BUDGET_IMPACTING row with
+    no category, and to each row with a category that does not exist or is deactivated. An override suppresses
+    `locked_month`.
     """
 
     results: list[dict[str, Any]] = []
@@ -1976,9 +1977,10 @@ def _post_transactions_commit(event: dict[str, Any], now: datetime) -> dict[str,
     """Save all rows of a CSV import, or none of them.
 
     The body is `{rows: [{transactionDate, description, amount, categoryId?, budgetTreatment?, accountId?, note?,
-    fingerprint?}, ...], override?}`. `categoryId` is necessary only for a BUDGET_IMPACTING row. If any row has an
-    issue, return a 409 with the issues of all rows, and save nothing. A row whose fingerprint is saved already is not
-    saved again, and the response lists its index in `skippedDuplicates`.
+    fingerprint?}, ...], override?}`. Each `transactionDate` must be a real date, as YYYY-MM-DD. `categoryId` is
+    necessary only for a BUDGET_IMPACTING row. Two rows must not have the same fingerprint. If any row has an issue,
+    return a 409 with the issues of all rows, and save nothing. A row whose fingerprint is saved already is not saved
+    again, and the response lists its index in `skippedDuplicates`.
     """
 
     body = _parse_json_body(event)
@@ -1994,23 +1996,27 @@ def _post_transactions_commit(event: dict[str, Any], now: datetime) -> dict[str,
         return err
 
     new_rows: list[CreateTransactionArgs] = []
+    seen_fingerprints: set[str] = set()
     for i, row in enumerate(rows):
         if not isinstance(row, dict):
             return _response(400, f"row {i}: must be an object")
         try:
             # A missing category is a row issue (see _validate_commit_rows), not an error.
-            year_month = str(row.get("transactionDate", ""))[:7]
-            new = parse_create_transaction_args(row, year_month=year_month, require_category=False)
+            new = parse_create_transaction_args(row, require_category=False)
         except ValueError as e:
             return _response(400, f"row {i}: {e}")
         err = _check_account_exists(new.account_id)
         if err:
             return err
+        if new.fingerprint is not None:
+            if new.fingerprint in seen_fingerprints:
+                return _response(400, f"row {i}: fingerprint '{new.fingerprint}' is on an earlier row")
+            seen_fingerprints.add(new.fingerprint)
         new_rows.append(new)
 
     _ensure_hydrated(now)
 
-    valid_category_ids = {c["categoryId"] for c in _CATEGORY_TABLE.get_all_categories()}
+    valid_category_ids = {c["categoryId"] for c in _CATEGORY_TABLE.get_active_categories()}
     validations = _validate_commit_rows(
         [(new.classification, new.transaction_date) for new in new_rows], valid_category_ids, override_active, now
     )
@@ -2059,29 +2065,33 @@ def _existing_fingerprints(year_months: set[str]) -> set[str]:
 
 
 def _months_around(rows: list[dict[str, Any]]) -> set[str]:
-    """Return the month of each row, and the month before and after it.
-
-    A date that the code can read gives its month. Otherwise the first 7 characters are used,
-    the same as the commit does.
-    """
+    """Return the month of each row, and the month before and after it. Each date is YYYY-MM-DD."""
 
     months: set[str] = set()
     for row in rows:
-        parsed = parse_date(str(row["transactionDate"]))
-        year_month = parsed.strftime("%Y-%m") if parsed is not None else str(row["transactionDate"])[:7]
-        if YEAR_MONTH_PATTERN.match(year_month):
-            months.update({prev_year_month(year_month), year_month, next_year_month(year_month)})
+        year_month = str(row["transactionDate"])[:7]
+        months.update({prev_year_month(year_month), year_month, next_year_month(year_month)})
     return months
 
 
 def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Read a CSV file of one account, and return its rows with a suggestion for each row. Save nothing.
+
+    The body is `{csvData, accountId, flipSigns?}`. Each row gets its date as YYYY-MM-DD. A row with a date or an
+    amount that the code cannot read is skipped. A file with no row left gets a 400 with the text `NO_ROWS_MESSAGE`.
+    The fingerprint of a row uses the date text of the file, so it matches the rows of an earlier import.
+    """
+
     body = _parse_json_body(event)
     if body is None:
         return _response(400, "Request body is required")
 
-    csv_data = body.get("csvData", "")
-    if not csv_data:
+    csv_data = body.get("csvData")
+    if not isinstance(csv_data, str) or not csv_data:
         return _response(400, "csvData is required")
+    flip_signs = body.get("flipSigns", False)
+    if not isinstance(flip_signs, bool):
+        return _response(400, "flipSigns must be a boolean")
 
     # Each upload belongs to one account, and the account needs a cash flow role. The role and the
     # direction of the money set the suggested budget treatment of each row.
@@ -2098,7 +2108,7 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
     reader = csv.reader(io.StringIO(csv_data))
     rows = list(reader)
     if len(rows) < 2:
-        return _response(400, "CSV must have a header row and at least one data row")
+        return _response(400, NO_ROWS_MESSAGE)
 
     headers = rows[0]
     data_rows = rows[1:]
@@ -2134,12 +2144,14 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
         if len(row) <= max(date_idx, desc_idx, amount_idx):
             continue
         amount_float = parse_amount(row[amount_idx])
-        if amount_float is None:
+        transaction_date = parse_date(row[date_idx])
+        if amount_float is None or transaction_date is None:
             continue
         bank_value = row[bank_idx].strip() if bank_idx is not None and bank_idx < len(row) else None
         parsed_transactions.append(
             {
-                "transactionDate": row[date_idx].strip(),
+                "transactionDate": transaction_date.isoformat(),
+                "_fileDate": row[date_idx].strip(),
                 "description": row[desc_idx].strip(),
                 "amount": round(amount_float * 1_000_000),
                 "_bankHint": bank_category_hint(bank_value),
@@ -2147,7 +2159,7 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
         )
 
     if not parsed_transactions:
-        return _response(400, "No valid transactions found in CSV")
+        return _response(400, NO_ROWS_MESSAGE)
 
     # The app stores money out as positive. Three checks set the sign, in order: the LLM's
     # guess from the header names; a local check for a spending account, where most rows are
@@ -2155,7 +2167,7 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
     amounts_after_llm = [-t["amount"] if amount_invert else t["amount"] for t in parsed_transactions]
     is_spending_account = get_cash_flow_role(account) == CashFlowRole.SPENDING
     locally_flipped = is_spending_account and spending_account_needs_flip(amounts_after_llm)
-    user_flipped = body.get("flipSigns") is True
+    user_flipped = flip_signs
     if amount_invert ^ locally_flipped ^ user_flipped:
         for transaction in parsed_transactions:
             transaction["amount"] = -transaction["amount"]
@@ -2178,7 +2190,9 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
     # Step 4: suggest a budget treatment for each row, from the direction of the money.
     suggestions = suggest_budget_treatments(parsed_transactions, account, _ACCOUNT_TABLE.get_all_accounts(), saved)
     category_names = {str(c["categoryId"]): str(c["name"]) for c in categories}
-    fingerprints = assign_fingerprints(parsed_transactions, account_id)
+    fingerprints = assign_fingerprints(
+        [{**t, "transactionDate": t["_fileDate"]} for t in parsed_transactions], account_id
+    )
     for transaction, row_fingerprint, suggestion in zip(parsed_transactions, fingerprints, suggestions, strict=True):
         transaction["accountId"] = account_id
         transaction["fingerprint"] = row_fingerprint
@@ -2193,7 +2207,7 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
     # Per-row pre-validation surfaces missing_category / locked_month issues so the
     # review UI can render specific annotations without round-tripping through
     # /commit just to learn what's wrong. `review` reasons do not block the commit.
-    valid_category_ids = {c["categoryId"] for c in _CATEGORY_TABLE.get_all_categories()}
+    valid_category_ids = {str(c["categoryId"]) for c in categories}
     classified = [
         (
             parse_classification(row.get("budgetTreatment"), row.get("categoryId"), require_category=False),
@@ -2207,6 +2221,7 @@ def _post_transactions_upload(event: dict[str, Any], now: datetime) -> dict[str,
         # The kind and the bank hint are for the suggestion only. They do not go to the client.
         transaction.pop("_kind", None)
         transaction.pop("_bankHint", None)
+        transaction.pop("_fileDate", None)
 
     return _json_response(
         200,

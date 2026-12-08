@@ -161,6 +161,10 @@
     margin: 0 auto;
 }
 
+.content.wide {
+    max-width: 1220px;
+}
+
 /* On a narrow screen the sidebar links wrap in a row, and the group titles and the footer hide. */
 @media (max-width: 760px) {
     .navSections,

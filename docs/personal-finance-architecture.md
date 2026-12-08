@@ -368,7 +368,9 @@ income source, active or not, once. A bad list gets a `400` and changes nothing.
 a category or an income source refuses a `confirm` that is not a bool. A transaction's category
 must exist, and a new or changed category must be active; a transaction keeps a stored category
 that was deactivated later. A description is at most 500 characters. The update and delete routes
-check that `yearMonth` is YYYY-MM and `sortId` is a string.
+check that `yearMonth` is YYYY-MM and `sortId` is a string. The import upload refuses a `csvData`
+that is not a string and a `flipSigns` that is not a bool. Each row of the import commit needs a
+real date, as YYYY-MM-DD, and two rows of one commit must not have the same fingerprint.
 
 ```
 +--------+------------------------------------------+------------------------------------+
@@ -507,8 +509,10 @@ check that `yearMonth` is YYYY-MM and `sortId` is a string.
 +--------+------------------------------------------+------------------------------------+
 | POST   | /api/transactions/commit                 | Body {rows, override?}. Checks     |
 |        |                                          | every row first; rejects the batch |
-|        |                                          | if any row has an issue. Drops     |
-|        |                                          | each row whose fingerprint exists  |
+|        |                                          | if any row has an issue. Each      |
+|        |                                          | transactionDate must be a real     |
+|        |                                          | date, as YYYY-MM-DD. Drops each    |
+|        |                                          | row whose fingerprint exists       |
 |        |                                          | (skippedDuplicates).               |
 +--------+------------------------------------------+------------------------------------+
 | POST   | /api/transactions/update                 | Update mutable fields              |
@@ -1565,20 +1569,22 @@ fingerprint = sha256(accountId | transactionDate | amount | normalizedDescriptio
 }
 ```
 
-An **issue** blocks the commit. `missing_category` applies to a BUDGET_IMPACTING row with no known category,
-and to an OFF_BUDGET row with an unknown category. `locked_month` applies to a row in a LOCKED
-month. A **review reason** does not block the commit. It puts the row in the "Look at these first"
-list of the review screen.
+An **issue** blocks the commit. `missing_category` applies to a BUDGET_IMPACTING row with no
+category, and to each row with a category that does not exist or is deactivated. `locked_month`
+applies to a row in a LOCKED month. A **review reason** does not block the commit. It puts the row
+in the "For review" table of the Import page.
 
-A CSV row with too few columns, or an amount that is not a number, is **dropped with no error**.
-If no row is left, the upload returns `400`. If the LLM cannot find the three columns, the upload
-also returns `400`. The upload stores the date text of the bank as it is, and the year-month is
-its first 7 characters. A bank date format such as `03/15/2026` therefore gives a wrong year-month.
-This is a known limit.
+The upload changes the date of each row to `YYYY-MM-DD`. It reads the common bank formats, such as
+`03/15/2026`. A CSV row with too few columns, a date that the code cannot read, or an amount that is
+not a number, is **dropped with no error**. If no row is left, or the file has no data row, the
+upload returns `400` with the text "The file has no transactions" (`NO_ROWS_MESSAGE`). The Import
+page shows its empty state for that text. If the LLM cannot find the three columns, the upload also
+returns `400`. The fingerprint of a row uses the date text of the file, so a second import of an old
+file still finds the rows that the app saved before.
 
-The review screen shows three lists: the rows to look at first, the BUDGET_IMPACTING rows, and the
-OFF_BUDGET and SKIP rows. A duplicate row starts unselected. The user can change the budget treatment,
-the category, and the note of each row before the commit.
+The Import page shows five tables: "For review", "Budget", "Skip and Off-budget", "Already imported",
+and "Removed". A duplicate row goes to "Already imported", and the commit never sends it. The user can
+change the budget treatment, the category, and the note of each row before the commit.
 
 ### CSV commit semantics
 
@@ -1707,7 +1713,7 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-**The old pages.** The pages in `pages/` are the pages from before the new design: `UploadPage`,
+**The old pages.** The pages in `pages/` are the pages from before the new design:
 `NetWorthEntryPage`, `AccountsPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
 only inside that block, so they cannot touch the new shell. An old page keeps its own light colours
 in the dark theme. Until Household and Record month exist, `/household` redirects to `/accounts`,
@@ -1726,7 +1732,14 @@ rows of its forms, and `features/shared/ownersText.ts` makes the owners text, su
 and all the other filters work in the browser. The add form and the edit row share one form, and
 each change saves at once with only the changed fields. A new date can move a row to a different
 month. `components/TypeTiles` and `components/CategorySelect` are the type tiles and the category
-select of its form.
+select of its form. The main area of Transactions and Import CSV is 1220px wide, for their tables.
+
+`features/import/` is the Import CSV page. It has three steps: Upload, Review, and Done. The review
+puts each row in one of five tables: "For review", "Budget", "Skip and Off-budget", "Already
+imported", and "Removed". `import.logic.ts` gives each row at most one flag, from the issues and the
+review reasons of the server. A row stays in "For review" until the user accepts or removes it. A
+409 from the commit uses the index of a row in the sent list, and the page maps it back to the row.
+The commit bar is the `SaveBar` with its own texts.
 
 `types.ts` holds the response types. `parsers.ts` checks each response at run time before the
 page uses it, so a new field in a response needs a change in both files.

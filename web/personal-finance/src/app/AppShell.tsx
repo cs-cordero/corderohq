@@ -5,6 +5,7 @@ import { getCurrentUserEmail, signOut } from "../auth";
 import DevBanner from "../components/DevBanner";
 import DevSimulationInfoModal from "../components/DevSimulationInfoModal";
 import { readMonthParam } from "../hooks/useMonthParam";
+import { cx } from "../ui/cx";
 import SidebarNav from "./SidebarNav";
 import ThemeToggle from "./ThemeToggle";
 import styles from "./AppShell.module.css";
@@ -23,6 +24,8 @@ function useOverrideReset(): void {
 export default function AppShell() {
     useOverrideReset();
     const email = getCurrentUserEmail();
+    // Transactions and Import CSV have wide tables, so their main area is wider.
+    const wide = useLocation().pathname.startsWith("/transactions");
 
     return (
         <>
@@ -44,7 +47,7 @@ export default function AppShell() {
                     </div>
                 </nav>
                 <main className={styles.main}>
-                    <div className={styles.content}>
+                    <div className={cx(styles.content, wide && styles.wide)}>
                         <Outlet />
                     </div>
                 </main>

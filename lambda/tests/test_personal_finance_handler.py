@@ -22,10 +22,11 @@ os.environ.setdefault("STAGE", "test")
 
 from corderohq.accounts import AccountType, CreateAccountArgs, FixedClassAccount
 from corderohq.aws.dynamodb import BudgetTargetAmounts
+from corderohq.budget.csv_import import assign_fingerprints
 from corderohq.budget.transaction_args import UpdateTransactionArgs
 from corderohq.budget.treatment import BudgetTreatment, Classification
 from corderohq.common import Keep, SetTo
-from corderohq.personal_finance_handler import handler
+from corderohq.personal_finance_handler import NO_ROWS_MESSAGE, handler
 
 # Stable "now" used across editability-sensitive tests: June 15, 2026 noon UTC.
 # Relative to this:
@@ -1186,7 +1187,7 @@ class TestPostTransactionsCommit:
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_happy_path_batch_creates(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
         mock_tt.batch_create_transaction.return_value = [
             {
                 "yearMonth": _EDITABLE_MONTH,
@@ -1227,7 +1228,7 @@ class TestPostTransactionsCommit:
         self, mock_ct: MagicMock, mock_tt: MagicMock
     ) -> None:
         # cat1 exists; row 1 has unknown categoryId; row 2 targets a locked month.
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
 
         result = handler(
             _make_event(
@@ -1272,7 +1273,7 @@ class TestPostTransactionsCommit:
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_override_with_admin_bypasses_locked_month_check(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
         mock_tt.batch_create_transaction.return_value = [
             {
                 "yearMonth": _LOCKED_MONTH,
@@ -2881,7 +2882,7 @@ class TestTransactionBudgetTreatments:
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_commit_stores_budget_treatments(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
         mock_tt.batch_create_transaction.return_value = []
         result = handler(
             _make_event(
@@ -2932,7 +2933,7 @@ class TestTransactionBudgetTreatments:
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_commit_flags_missing_and_unknown_categories(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Groceries", "active": True}]
         result = handler(
             _make_event(
                 "POST",
@@ -3019,7 +3020,7 @@ class TestUploadAndCommitWithAccount:
 
     _CSV = "Date,Description,Amount\n2026-06-10,Coffee,5.00\n2026-06-10,Coffee,5.00\n"
 
-    def _upload(self, account: dict | None, existing: list[dict]) -> dict:
+    def _upload(self, account: dict | None, existing: list[dict], csv_data: object = _CSV, **extra: object) -> dict:
         with (
             patch("corderohq.personal_finance_handler._ACCOUNT_TABLE") as mock_at,
             patch("corderohq.personal_finance_handler._CATEGORY_TABLE") as mock_ct,
@@ -3029,14 +3030,13 @@ class TestUploadAndCommitWithAccount:
         ):
             mock_at.get_account_by_id.return_value = account
             mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Food", "active": True}]
-            mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Food", "active": True}]
             mock_tt.list_transactions_for_month.return_value = existing
             mock_map.return_value = {"date": "Date", "description": "Description", "amount": "Amount"}
             mock_categorize.return_value = [
                 {"index": 0, "kind": "expense", "categoryId": "cat1", "categoryName": "Food"},
                 {"index": 1, "kind": "expense", "categoryId": "cat1", "categoryName": "Food"},
             ]
-            body = {"csvData": self._CSV, "accountId": "acct1"}
+            body = {"csvData": csv_data, "accountId": "acct1", **extra}
             return handler(_make_event("POST", "/api/transactions/upload", body=body), None)
 
     def test_upload_needs_an_account_id(self) -> None:
@@ -3060,10 +3060,73 @@ class TestUploadAndCommitWithAccount:
         second = json.loads(self._upload({"accountId": "acct1", "accountType": "checking"}, saved)["body"])
         assert [r["duplicate"] for r in second["transactions"]] == [True, False]
 
+    def test_upload_converts_dates_and_keeps_the_file_date_in_the_fingerprint(self) -> None:
+        csv_data = "Date,Description,Amount\n06/10/2026,Coffee,5.00\nnot a date,Tea,3.00\n2026-06-11,Cake,4.00\n"
+        result = self._upload({"accountId": "acct1", "accountType": "checking"}, [], csv_data)
+        assert result["statusCode"] == 200
+        rows = json.loads(result["body"])["transactions"]
+        assert [(r["transactionDate"], r["description"]) for r in rows] == [
+            ("2026-06-10", "Coffee"),
+            ("2026-06-11", "Cake"),
+        ]
+        file_rows = [
+            {"transactionDate": "06/10/2026", "description": "Coffee", "amount": rows[0]["amount"]},
+            {"transactionDate": "2026-06-11", "description": "Cake", "amount": rows[1]["amount"]},
+        ]
+        assert [r["fingerprint"] for r in rows] == assign_fingerprints(file_rows, "acct1")
+
+    @pytest.mark.parametrize(
+        "csv_data",
+        ["Date,Description,Amount\n", "Date,Description,Amount\nnot a date,Coffee,5.00\n2026-06-10,Tea,abc\n"],
+    )
+    def test_upload_of_a_file_with_no_rows_returns_the_no_rows_message(self, csv_data: str) -> None:
+        result = self._upload({"accountId": "acct1", "accountType": "checking"}, [], csv_data)
+        assert result["statusCode"] == 400
+        assert result["body"] == NO_ROWS_MESSAGE
+
+    @pytest.mark.parametrize(
+        ("csv_data", "extra"),
+        [(5, {}), ("", {}), (_CSV, {"flipSigns": "yes"})],
+    )
+    def test_upload_with_bad_values_returns_400(self, csv_data: object, extra: dict[str, object]) -> None:
+        result = self._upload({"accountId": "acct1", "accountType": "checking"}, [], csv_data, **extra)
+        assert result["statusCode"] == 400
+
+    @pytest.mark.parametrize("transaction_date", ["10/30/2026", f"{_EDITABLE_MONTH}-32", ""])
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_commit_with_a_bad_date_returns_400(self, mock_tt: MagicMock, transaction_date: str) -> None:
+        row = {"transactionDate": transaction_date, "description": "a", "amount": 1, "categoryId": "cat1"}
+        result = handler(_make_event("POST", "/api/transactions/commit", body={"rows": [row]}), None)
+        assert result["statusCode"] == 400
+        mock_tt.batch_create_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    def test_commit_with_a_repeated_fingerprint_returns_400(self, mock_tt: MagicMock) -> None:
+        row = {"transactionDate": f"{_EDITABLE_MONTH}-10", "description": "a", "amount": 1, "fingerprint": "f1"}
+        result = handler(_make_event("POST", "/api/transactions/commit", body={"rows": [row, dict(row)]}), None)
+        assert result["statusCode"] == 400
+        assert "fingerprint" in result["body"]
+        mock_tt.batch_create_transaction.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
+    @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
+    def test_commit_flags_a_deactivated_category(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
+        # Only the active categories count. "old" is a deactivated category, so it is not in the list.
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Food", "active": True}]
+        mock_ct.get_all_categories.return_value = [
+            {"categoryId": "cat1", "name": "Food", "active": True},
+            {"categoryId": "old", "name": "Old", "active": False},
+        ]
+        row = {"transactionDate": f"{_EDITABLE_MONTH}-10", "description": "a", "amount": 1, "categoryId": "old"}
+        result = handler(_make_event("POST", "/api/transactions/commit", body={"rows": [row]}), None)
+        assert result["statusCode"] == 409
+        assert json.loads(result["body"])["validations"] == [{"index": 0, "issues": ["missing_category"]}]
+        mock_tt.batch_create_transaction.assert_not_called()
+
     @patch("corderohq.personal_finance_handler._TRANSACTIONS_TABLE")
     @patch("corderohq.personal_finance_handler._CATEGORY_TABLE")
     def test_commit_drops_rows_that_exist_already(self, mock_ct: MagicMock, mock_tt: MagicMock) -> None:
-        mock_ct.get_all_categories.return_value = [{"categoryId": "cat1", "name": "Food", "active": True}]
+        mock_ct.get_active_categories.return_value = [{"categoryId": "cat1", "name": "Food", "active": True}]
         mock_tt.list_transactions_for_month.return_value = [{"fingerprint": "f-old"}]
         mock_tt.batch_create_transaction.return_value = [{"yearMonth": _EDITABLE_MONTH}]
         rows = [
