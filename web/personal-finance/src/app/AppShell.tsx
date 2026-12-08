@@ -1,10 +1,11 @@
 import { useEffect } from "react";
 import { Outlet, useLocation } from "react-router";
 import { useAdmin } from "../admin";
-import { getCurrentUserEmail, signOut } from "../auth";
+import { getCurrentUserName, signOut } from "../auth";
 import DevBanner from "../components/DevBanner";
 import DevSimulationInfoModal from "../components/DevSimulationInfoModal";
 import { readMonthParam } from "../hooks/useMonthParam";
+import Icon from "../ui/Icon";
 import { cx } from "../ui/cx";
 import SidebarNav from "./SidebarNav";
 import ThemeToggle from "./ThemeToggle";
@@ -23,7 +24,7 @@ function useOverrideReset(): void {
 
 export default function AppShell() {
     useOverrideReset();
-    const email = getCurrentUserEmail();
+    const userName = getCurrentUserName();
     // Transactions and Import CSV have wide tables, so their main area is wider.
     const wide = useLocation().pathname.startsWith("/transactions");
 
@@ -40,9 +41,10 @@ export default function AppShell() {
                     <SidebarNav />
                     <div className={styles.navFoot}>
                         <ThemeToggle />
-                        {email && <div className={styles.signedIn}>Signed in · {email}</div>}
-                        <button type="button" className={styles.signOut} onClick={signOut}>
-                            Sign out
+                        {userName && <div className={styles.signedIn}>Signed in · {userName}</div>}
+                        <button type="button" className={styles.footButton} onClick={signOut}>
+                            <span>Sign out</span>
+                            <Icon name="arrowFromBar" size={12} />
                         </button>
                     </div>
                 </nav>

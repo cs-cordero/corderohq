@@ -38,9 +38,10 @@ transaction change — see **Audit scope**.
 ```
 web/personal-finance/    React + TypeScript frontend (Vite)
     src/
-        features/    The pages of the new design, one folder for each page
-        pages/       The old route pages, until each one moves to features/
-        components/  Shared UI components
+        features/    The pages, one folder for each page
+        app/         The shell, the routes, the sign-in callback, and the theme
+        ui/          The UI kit: components with no domain knowledge
+        components/  Shared components that know the domain
         api.ts       Typed API client
         auth.ts      Cognito PKCE auth + token refresh
         ...
@@ -1722,10 +1723,10 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-**The old pages.** The pages in `pages/` are the pages from before the new design: `AuditLogPage`
-and `AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page`
-block. The rules of `styles/legacy.css` apply only inside that block, so they cannot touch the new
-shell. An old page keeps its own light colours in the dark theme.
+Each page is in `features/`. `app/CallbackPage.tsx` handles the sign-in. It and
+`app/ConfigError.tsx`, the screen when `config.json` does not load, are outside the app shell. In
+dev mode, `components/DevBanner` and `components/DevSimulationInfoModal` control and explain the
+simulated date.
 
 `features/household/` is the Household page. It lists each person, with the birth month, the
 income sources, and the accounts of the person. Inactive accounts and deactivated sources count,
@@ -1783,8 +1784,7 @@ The commit bar is the `SaveBar` with its own texts.
 page uses it, so a new field in a response needs a change in both files.
 
 The shared parts are `auth.ts`, which holds the PKCE flow and permits one token request at a time,
-and `api.ts`, which holds the typed wrappers. The shared components of the old pages are
-`LoadingOverlay`, `StatusMessage`, and `DevBanner`.
+and `api.ts`, which holds the typed wrappers.
 
 The CDK stack sends the build output to S3 with a `BucketDeployment`. That step also writes a
 `config.json` beside it, which holds the Cognito domain, the client ID, and the stage. One bundle
@@ -1805,9 +1805,16 @@ them" and "Clear the later values". It reports success only after the user choos
 
 ### Audit log page
 
-`AuditLogPage` calls `GET /api/audit-log?limit=N`. The user sets `N` in the UI. The default is
-`10`, and the server permits no more than `200`. The page shows the most recent entries, and it
-shows the `override` flag on each one.
+`features/audit-log/AuditLogPage` calls `GET /api/audit-log?limit=N`. The user sets `N` in the UI.
+The default is `10`. The server refuses a limit that is not a whole number from 1 to 200 with a
+`400`. The page shows the most recent entries, and it marks each entry that the admin override made.
+
+### Admin page
+
+`features/admin/AdminPage` holds the hard delete of a category, for a budget-admin user only. It
+shows the deletion preview, asks for the exact name of the category and an explanation, and asks
+again before the delete. The server needs `confirm: true`, the exact name, and an explanation of at
+most 1,000 characters.
 
 ## Testing
 

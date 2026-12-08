@@ -109,10 +109,21 @@ npx cdk deploy HsaWebStack --exclusively
     aws cognito-idp admin-create-user \
         --user-pool-id <pool-id> \
         --username you@example.com \
-        --user-attributes Name=email,Value=you@example.com Name=email_verified,Value=true
+        --user-attributes Name=email,Value=you@example.com Name=email_verified,Value=true \
+            Name=given_name,Value=<your first name>
     ```
     You get a temporary password by email. At the first sign-in, you set a new password and you
     set up MFA with TOTP.
+
+    The personal finance app shows `given_name` in the sidebar as the name of the user. With no
+    `given_name`, it shows the email. To give a name to a user that exists, run:
+    ```bash
+    aws cognito-idp admin-update-user-attributes \
+        --user-pool-id <pool-id> \
+        --username you@example.com \
+        --user-attributes Name=given_name,Value=<your first name>
+    ```
+    The name shows after the next sign-in, because Cognito writes the claims into the token then.
 
 ## How to use the web UI
 

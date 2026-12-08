@@ -1,11 +1,5 @@
 import { effectiveNow } from "./simulated_date";
 
-/** Format an amount in millionths of a dollar as a currency string. */
-export function formatCurrency(millionths: number): string {
-    const dollars = millionths / 1_000_000;
-    return dollars.toLocaleString("en-US", { style: "currency", currency: "USD" });
-}
-
 /** Parse a currency input string to millionths of a dollar. */
 export function parseCurrencyInput(input: string): number | null {
     const cleaned = input.replace(/[$,\s]/g, "");

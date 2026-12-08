@@ -125,7 +125,8 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                 flows: { authorizationCodeGrant: true },
                 callbackUrls,
                 logoutUrls,
-                scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
+                // PROFILE puts `given_name` into the ID token. The sidebar shows it as the name of the user.
+                scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
             },
         });
     }

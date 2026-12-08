@@ -1,0 +1,22 @@
+/* A page outside the app shell: the sign-in callback, and the error when the config does not load. */
+.page {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 80px 16px 40px;
+}
+
+.loading {
+    margin: 0;
+    color: var(--muted);
+}
+
+/* A shell command that the user copies. */
+.command {
+    margin: 0;
+    padding: 12px;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    background: var(--soft);
+    font-size: var(--text-small);
+    white-space: pre;
+}
