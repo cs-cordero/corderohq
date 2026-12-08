@@ -223,7 +223,7 @@ function MonthTables({ month, data, state, drafts, setValue, setNote, saving }: 
                     <section key={section.title} aria-label={section.title} className={styles.section}>
                         <h2 className={styles.sectionTitle}>{section.title}</h2>
                         <div className={table.scroll}>
-                            <table className={cx(table.table, styles.table)}>
+                            <table className={cx(table.table, table.stack, styles.table)}>
                                 <thead>
                                     <tr>
                                         <th scope="col" className={table.head}>
@@ -250,6 +250,7 @@ function MonthTables({ month, data, state, drafts, setValue, setNote, saving }: 
                                         account={byId.get(row.accountId)}
                                         meta={meta(byId.get(row.accountId))}
                                         month={month}
+                                        previousLabel={before ? formatMonthShort(before) : "Previous"}
                                         drafts={drafts}
                                         setValue={setValue}
                                         setNote={setNote}
@@ -264,7 +265,7 @@ function MonthTables({ month, data, state, drafts, setValue, setNote, saving }: 
                                         <td className={cx(table.num, styles.totalValue)}>
                                             <Money value={section.value} />
                                         </td>
-                                        <td />
+                                        <td className={table.phoneHide} />
                                     </tr>
                                 </tbody>
                             </table>
@@ -280,6 +281,8 @@ interface AccountRowsProps {
     account: Account | undefined;
     meta: string;
     month: string;
+    /** The short name of the month before, such as "Oct 2026", for the phone layout. */
+    previousLabel: string;
     drafts: Drafts;
     setValue: (key: string, value: number | null) => void;
     setNote: (accountId: string, note: string) => void;
@@ -287,7 +290,17 @@ interface AccountRowsProps {
 }
 
 /** The rows of one account: one row for each class. The name and the note are on the first row. */
-function AccountRows({ row, account, meta, month, drafts, setValue, setNote, saving }: AccountRowsProps) {
+function AccountRows({
+    row,
+    account,
+    meta,
+    month,
+    previousLabel,
+    drafts,
+    setValue,
+    setNote,
+    saving,
+}: AccountRowsProps) {
     const name = account?.name ?? "Unknown account";
     return (
         <tbody className={styles.account}>
@@ -297,7 +310,7 @@ function AccountRows({ row, account, meta, month, drafts, setValue, setNote, sav
                 const label = classLabel(entry.assetClass, account);
                 return (
                     <tr key={entry.assetClass} className={cx(styles.classRow, i === 0 && styles.firstClassRow)}>
-                        <th scope="row" className={styles.accountCell}>
+                        <th scope="row" className={cx(styles.accountCell, styles.cAccount)}>
                             {i === 0 && (
                                 <>
                                     <div>{name}</div>
@@ -305,11 +318,11 @@ function AccountRows({ row, account, meta, month, drafts, setValue, setNote, sav
                                 </>
                             )}
                         </th>
-                        <td className={styles.muted}>{label}</td>
-                        <td className={cx(table.num, styles.muted)}>
+                        <td className={cx(styles.muted, styles.cClass)}>{label}</td>
+                        <td className={cx(table.num, styles.muted, styles.cPrevious)} data-label={previousLabel}>
                             {entry.prefill ? <Money value={entry.prefill.value} /> : "—"}
                         </td>
-                        <td className={styles.valueCell}>
+                        <td className={cx(styles.valueCell, styles.cValue)}>
                             <MoneyInput
                                 size="row"
                                 aria-label={`${name} ${label} for ${formatMonthName(month)}`}
@@ -325,7 +338,7 @@ function AccountRows({ row, account, meta, month, drafts, setValue, setNote, sav
                                 <div className={styles.carried}>Carried from {formatMonthShort(cell.carriedFrom)}</div>
                             )}
                         </td>
-                        <td>
+                        <td className={styles.cNote}>
                             {i === 0 && (
                                 <TextInput
                                     size="row"

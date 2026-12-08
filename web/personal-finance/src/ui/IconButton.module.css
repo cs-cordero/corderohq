@@ -33,3 +33,11 @@
 .muted {
     color: var(--muted);
 }
+
+/* On a phone, a row icon button is 44 × 44px, as in the mobile mockups. */
+@media (max-width: 760px) {
+    .row {
+        width: 44px;
+        height: 44px;
+    }
+}

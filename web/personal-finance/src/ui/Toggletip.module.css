@@ -74,3 +74,10 @@
         inset: -11px;
     }
 }
+
+/* On a phone a bubble never gets wider than the screen. */
+@media (max-width: 760px) {
+    .bubble {
+        max-width: min(240px, calc(100vw - 48px));
+    }
+}

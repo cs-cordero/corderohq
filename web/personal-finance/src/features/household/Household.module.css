@@ -126,3 +126,54 @@
     font-size: var(--text-small);
     text-align: right;
 }
+
+/* On a phone the buttons of a person go under the details and fill the width, and the form buttons sit
+   under the name field. */
+@media (max-width: 760px) {
+    .page {
+        gap: 24px;
+    }
+
+    .addForm {
+        padding: 16px;
+    }
+
+    .nameField,
+    .formButtons {
+        flex: 1 1 100%;
+    }
+
+    .formButtons {
+        padding-top: 0;
+    }
+
+    .formButtons > * {
+        flex: 1 1 0;
+    }
+
+    .person {
+        padding: 16px 0;
+    }
+
+    .person:nth-child(even):not(.editingPerson) {
+        background: transparent;
+    }
+
+    .removeHint {
+        max-width: none;
+        text-align: left;
+    }
+
+    .actions {
+        flex: 1 1 100%;
+        align-items: stretch;
+    }
+
+    .actionButtons > * {
+        flex: 1 1 0;
+    }
+
+    .facts {
+        grid-template-columns: 110px minmax(0, 1fr);
+    }
+}

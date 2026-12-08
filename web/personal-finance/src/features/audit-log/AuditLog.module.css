@@ -49,3 +49,43 @@
     color: var(--muted);
     font-style: italic;
 }
+
+/* On a phone each entry is a block: the action tags and the time on the first line, then one labelled line
+   for each other field. */
+@media (max-width: 760px) {
+    .page {
+        gap: 24px;
+    }
+
+    .limitField {
+        width: 100%;
+    }
+
+    tr.entry.entry {
+        grid-template-areas: "action when";
+        align-items: start;
+        gap: 6px 12px;
+    }
+
+    .overrideRow {
+        background: var(--warn-bg);
+    }
+
+    .cAction {
+        grid-area: action;
+    }
+
+    .cWhen {
+        grid-area: when;
+        color: var(--muted);
+        font-size: var(--text-small);
+    }
+
+    .cWide {
+        grid-column: 1 / -1;
+    }
+
+    .changes {
+        max-width: none;
+    }
+}

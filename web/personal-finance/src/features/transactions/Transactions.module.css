@@ -172,3 +172,107 @@
     color: var(--muted);
     font-size: var(--text-small);
 }
+
+/* On a phone each transaction is a block: the description and the amount, then the date, the category, the
+   account, and the type on one line, then the note. A flex row with `order` puts the cells in this order.
+   The empty `::before` item breaks the line after the amount. */
+@media (max-width: 760px) {
+    .page {
+        gap: 24px;
+    }
+
+    .search,
+    .typeFilter,
+    .wide,
+    .amount,
+    .types,
+    .formButtons {
+        flex: 1 1 100%;
+        width: auto;
+    }
+
+    .formButtons {
+        margin-left: 0;
+    }
+
+    .formButtons > * {
+        flex: 1 1 0;
+    }
+
+    .addForm {
+        padding: 16px;
+    }
+
+    tr.txRow.txRow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px 6px;
+    }
+
+    .txRow::before {
+        content: "";
+        order: 3;
+        flex-basis: 100%;
+    }
+
+    .txDescription {
+        order: 1;
+        flex: 1 1 0;
+    }
+
+    .txAmount {
+        order: 2;
+    }
+
+    .txDate,
+    .txMeta {
+        color: var(--muted);
+        font-size: var(--text-small);
+        font-weight: 400;
+    }
+
+    .txDate {
+        order: 4;
+    }
+
+    .txCategory {
+        order: 5;
+    }
+
+    .txAccount {
+        order: 6;
+    }
+
+    .txType {
+        order: 7;
+    }
+
+    .txMeta::before {
+        content: "· ";
+    }
+
+    .txActions {
+        order: 8;
+        margin-left: auto;
+    }
+
+    .txNote {
+        order: 9;
+        flex: 1 1 100%;
+        max-width: none;
+        font-style: italic;
+    }
+
+    .txNote:empty {
+        display: none;
+    }
+
+    .table tr > td.editCell {
+        padding: 12px;
+    }
+
+    .table tr:has(> .editCell) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

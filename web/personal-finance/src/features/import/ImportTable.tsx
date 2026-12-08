@@ -82,7 +82,7 @@ export default function ImportTable({
             ) : (
                 <>
                     <div className={table.scroll}>
-                        <table className={cx(table.table, styles.table)}>
+                        <table className={cx(table.table, table.stack, styles.table)}>
                             <thead>
                                 <tr>
                                     {firstColumn && (
@@ -124,7 +124,7 @@ export default function ImportTable({
                                             className={cx(table.row, readonly && table.muted, styles.importRow)}
                                         >
                                             {mode === "remove" && (
-                                                <td>
+                                                <td className={styles.cAction}>
                                                     <IconButton
                                                         icon="close"
                                                         look="muted"
@@ -134,18 +134,22 @@ export default function ImportTable({
                                                 </td>
                                             )}
                                             {mode === "restore" && (
-                                                <td>
+                                                <td className={styles.cAction}>
                                                     <Button size="row" onClick={() => onRestore(row.index)}>
                                                         Restore
                                                     </Button>
                                                 </td>
                                             )}
-                                            <td className={cx(table.num, table.muted)}>
+                                            <td className={cx(table.num, table.muted, styles.cDate)}>
                                                 {formatDayShort(row.transaction.transactionDate)}
                                             </td>
-                                            <th scope="row">{description}</th>
-                                            <td className={table.num}>{importAmountText(row.transaction.amount)}</td>
-                                            <td>
+                                            <th scope="row" className={styles.cDescription}>
+                                                {description}
+                                            </th>
+                                            <td className={cx(table.num, styles.cAmount)}>
+                                                {importAmountText(row.transaction.amount)}
+                                            </td>
+                                            <td className={cx(styles.cControl, styles.cType)}>
                                                 <Select
                                                     size="row"
                                                     aria-label={`Type for ${description}`}
@@ -164,7 +168,7 @@ export default function ImportTable({
                                                     ))}
                                                 </Select>
                                             </td>
-                                            <td>
+                                            <td className={cx(styles.cControl, styles.cCategory)}>
                                                 <CategorySelect
                                                     size="row"
                                                     aria-label={`Category for ${description}`}
@@ -177,7 +181,7 @@ export default function ImportTable({
                                                     invalid={!readonly && blocked}
                                                 />
                                             </td>
-                                            <td>
+                                            <td className={cx(styles.cControl, styles.cNote)}>
                                                 <TextInput
                                                     size="row"
                                                     aria-label={`Note for ${description}`}

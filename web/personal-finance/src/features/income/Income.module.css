@@ -230,3 +230,99 @@
     justify-content: flex-end;
     gap: 8px;
 }
+
+/* On a phone the forms take the full width, the buttons of a source or an income go under its name, and
+   each one-time income is a block: the label and the net, then the source, then the gross and the
+   deductions, then the buttons. */
+@media (max-width: 760px) {
+    .page {
+        gap: 24px;
+    }
+
+    .form {
+        padding: 16px;
+    }
+
+    .wide,
+    .amount,
+    .scope,
+    .why,
+    .formButtons {
+        flex: 1 1 100%;
+        width: auto;
+    }
+
+    .formButtons > * {
+        flex: 1 1 0;
+    }
+
+    .cardActions,
+    .incomeActions {
+        flex: 1 1 100%;
+        margin-left: 0;
+    }
+
+    .income {
+        padding: 12px;
+    }
+
+    .breakdown {
+        max-width: none;
+    }
+
+    .breakdown.breakdown :is(th, td) {
+        padding-left: 6px;
+        padding-right: 6px;
+    }
+
+    .oneTimeRow.oneTimeRow {
+        grid-template-areas:
+            "label net"
+            "source source"
+            "gross deductions"
+            "actions actions";
+    }
+
+    .otLabel {
+        grid-area: label;
+    }
+
+    .otNet {
+        grid-area: net;
+    }
+
+    .otSource {
+        grid-area: source;
+    }
+
+    .otGross {
+        grid-area: gross;
+    }
+
+    .otDeductions {
+        grid-area: deductions;
+    }
+
+    .otSource,
+    .otGross,
+    .otDeductions {
+        font-size: var(--text-small);
+    }
+
+    tr.oneTimeRow > td.otGross {
+        justify-self: start;
+    }
+
+    .otActions {
+        grid-area: actions;
+    }
+
+    .rowActions {
+        justify-content: flex-start;
+    }
+
+    tr.confirmRow.confirmRow {
+        grid-template-columns: minmax(0, 1fr);
+        padding-bottom: 12px;
+    }
+}

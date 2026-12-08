@@ -180,7 +180,7 @@ export default function AccountsPage() {
                     </p>
                 ) : (
                     <div className={table.scroll}>
-                        <table className={cx(table.table, styles.table)}>
+                        <table className={cx(table.table, table.stack, styles.table)}>
                             <thead>
                                 <tr>
                                     <th scope="col" className={cx(table.head, styles.orderColumn)}>
@@ -226,7 +226,7 @@ export default function AccountsPage() {
                                                 styles.accountRow,
                                             )}
                                         >
-                                            <td>
+                                            <td className={styles.cMove}>
                                                 <MoveButtons
                                                     name={name}
                                                     onUp={() => change(moveAccount(drafts, d.key, -1, visibleKeys))}
@@ -235,7 +235,7 @@ export default function AccountsPage() {
                                                     downDisabled={i === rows.length - 1 || saving}
                                                 />
                                             </td>
-                                            <th scope="row">
+                                            <th scope="row" className={styles.cName}>
                                                 <div className={styles.nameLine}>
                                                     <span>{name}</span>
                                                     {lastFour && <span className={styles.lastFour}>{lastFour}</span>}
@@ -253,12 +253,18 @@ export default function AccountsPage() {
                                                 </div>
                                                 {loan && !open && <div className={styles.loanLine}>{loan}</div>}
                                             </th>
-                                            <td>{ACCOUNT_TYPE_LABELS[d.form.accountType] ?? d.form.accountType}</td>
-                                            <td>
+                                            <td className={cx(styles.cMeta, styles.cType)}>
+                                                {ACCOUNT_TYPE_LABELS[d.form.accountType] ?? d.form.accountType}
+                                            </td>
+                                            <td className={cx(styles.cMeta, styles.cOwners)}>
                                                 {d.form.owners.length > 0 ? ownersText(d.form.owners, people) : "—"}
                                             </td>
-                                            <td className={styles.mutedCell}>{classText(d.form)}</td>
-                                            <td className={styles.mutedCell}>{roleText(d)}</td>
+                                            <td className={cx(styles.mutedCell, styles.cMeta, styles.cClasses)}>
+                                                {classText(d.form)}
+                                            </td>
+                                            <td className={cx(styles.mutedCell, styles.cMeta, styles.cRole)}>
+                                                {roleText(d)}
+                                            </td>
                                             <td className={styles.editCell}>
                                                 {!open && (
                                                     <Button

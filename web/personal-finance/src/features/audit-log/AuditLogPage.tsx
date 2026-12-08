@@ -102,7 +102,7 @@ export default function AuditLogPage() {
             {data !== null && data.entries.length === 0 && <p className={styles.muted}>No audit entries yet.</p>}
             {data !== null && data.entries.length > 0 && (
                 <div className={table.scroll}>
-                    <table className={cx(table.table, styles.table)}>
+                    <table className={cx(table.table, table.stack, styles.table)}>
                         <thead>
                             <tr>
                                 <th scope="col" className={table.head}>
@@ -134,10 +134,10 @@ export default function AuditLogPage() {
                                     key={entry.sortId}
                                     className={cx(table.row, styles.entry, entry.override && styles.overrideRow)}
                                 >
-                                    <td className={cx(typeStyles.num, styles.when)}>
+                                    <td className={cx(typeStyles.num, styles.when, styles.cWhen)}>
                                         {new Date(entry.changedAt).toLocaleString()}
                                     </td>
-                                    <td>
+                                    <td className={styles.cAction}>
                                         <span className={styles.tags}>
                                             <Tag tone={entry.action === "CATEGORY_HARD_DELETE" ? "warn" : "neutral"}>
                                                 {entry.action}
@@ -149,15 +149,23 @@ export default function AuditLogPage() {
                                             )}
                                         </span>
                                     </td>
-                                    <td className={styles.month}>
+                                    <td className={cx(styles.month, styles.cWide)} data-label="Month">
                                         {entry.effectiveYearMonth ? formatMonthShort(entry.effectiveYearMonth) : "—"}
                                     </td>
-                                    <td>
+                                    <td className={styles.cWide} data-label="Subject">
                                         <Subject entry={entry} categories={data.categories} sources={data.sources} />
                                     </td>
-                                    <td className={styles.changes}>{changesText(entry)}</td>
-                                    <td>{entry.explanation}</td>
-                                    <td title={`sub: ${entry.user.sub}\nusername: ${entry.user.username}`}>
+                                    <td className={cx(styles.changes, styles.cWide)} data-label="Changes">
+                                        {changesText(entry)}
+                                    </td>
+                                    <td className={styles.cWide} data-label="Explanation">
+                                        {entry.explanation}
+                                    </td>
+                                    <td
+                                        className={styles.cWide}
+                                        data-label="User"
+                                        title={`sub: ${entry.user.sub}\nusername: ${entry.user.username}`}
+                                    >
                                         {userLabel(entry.user)}
                                     </td>
                                 </tr>

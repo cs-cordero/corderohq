@@ -61,3 +61,27 @@
 .warn {
     color: var(--warn);
 }
+
+/* On a phone the KPIs are always in two columns, as in the mobile mockups. Each KPI has a thin rule below. */
+@media (max-width: 760px) {
+    .frame {
+        border-bottom: 0;
+    }
+
+    .row.row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 16px;
+    }
+
+    .kpi {
+        gap: 6px;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--line);
+    }
+
+    /* A KPI in the right column opens its help bubble to the left, so the bubble stays on the screen. */
+    .kpi:nth-child(even) .tip > [role="note"] {
+        right: -4px;
+        left: auto;
+    }
+}

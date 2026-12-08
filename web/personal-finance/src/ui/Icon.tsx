@@ -9,6 +9,7 @@ interface IconShape {
 }
 
 const ICONS = {
+    menu: { viewBox: 24, strokeWidth: 1.6, body: <path d="M3 6.5h18M3 12h18M3 17.5h18" /> },
     chevronLeft: { viewBox: 24, strokeWidth: 1.6, body: <path d="M15 5l-7 7 7 7" /> },
     chevronRight: { viewBox: 24, strokeWidth: 1.6, body: <path d="M9 5l7 7-7 7" /> },
     chevronDown: { viewBox: 16, strokeWidth: 1.5, body: <path d="M3.5 6l4.5 4.5 4.5-4.5" /> },

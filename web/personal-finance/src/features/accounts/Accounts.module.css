@@ -208,3 +208,102 @@
 .problem + .done {
     margin-left: 0;
 }
+
+/* On a phone each account is a block. The name, the Edit button, and the move buttons are on the first
+   line. The type, the owners, the classes, and the role follow on one muted line that wraps. A flex row
+   with `order` puts the cells in this order, and the empty `::before` item breaks the line. */
+@media (max-width: 760px) {
+    .page {
+        gap: 24px;
+    }
+
+    tr.accountRow.accountRow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 6px;
+    }
+
+    .accountRow::before {
+        content: "";
+        order: 4;
+        flex-basis: 100%;
+    }
+
+    .cName {
+        order: 1;
+        flex: 1 1 0;
+    }
+
+    .editCell {
+        order: 2;
+    }
+
+    .editCell:empty {
+        display: none;
+    }
+
+    .cMove {
+        order: 3;
+    }
+
+    .cMeta {
+        color: var(--muted);
+        font-size: var(--text-small);
+    }
+
+    .cType {
+        order: 5;
+    }
+
+    .cOwners {
+        order: 6;
+    }
+
+    .cClasses {
+        order: 7;
+    }
+
+    .cRole {
+        order: 8;
+    }
+
+    /* The outline of a row with a problem goes round the whole block. */
+    .table .problemRow.problemRow {
+        outline: 1px solid var(--warn);
+        outline-offset: -1px;
+    }
+
+    .table .problemRow.problemRow > :is(th, td) {
+        box-shadow: none;
+    }
+
+    .cMeta + .cMeta::before {
+        content: "· ";
+    }
+
+    .table tr:has(> .panelCell) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .table tr > td.panelCell {
+        padding: 0 0 16px;
+    }
+
+    .panel {
+        padding: 16px;
+    }
+
+    .narrowField {
+        max-width: none;
+    }
+
+    .loanInput {
+        width: auto;
+        flex: 1 1 140px;
+    }
+
+    .panelFooter > button {
+        flex: 1 1 auto;
+    }
+}

@@ -353,7 +353,7 @@ export default function TransactionsPage() {
                       return (
                           <section aria-label="Transactions" className={styles.tableSection}>
                               <div className={table.scroll}>
-                                  <table className={cx(table.table, styles.table)}>
+                                  <table className={cx(table.table, table.stack, styles.table)}>
                                       <thead>
                                           <tr>
                                               <th
@@ -417,30 +417,49 @@ export default function TransactionsPage() {
                                                       key={row.sortId}
                                                       className={cx(
                                                           table.row,
+                                                          styles.txRow,
                                                           open && table.selected,
                                                           skip && table.muted,
                                                       )}
                                                   >
-                                                      <td className={table.num}>
+                                                      <td className={cx(table.num, styles.txDate)}>
                                                           {formatDayShort(row.transactionDate)}
                                                       </td>
-                                                      <th scope="row">{row.description}</th>
-                                                      <td className={category ? undefined : table.muted}>
+                                                      <th scope="row" className={styles.txDescription}>
+                                                          {row.description}
+                                                      </th>
+                                                      <td
+                                                          className={cx(
+                                                              styles.txMeta,
+                                                              styles.txCategory,
+                                                              !category && table.muted,
+                                                          )}
+                                                      >
                                                           {category
                                                               ? category.active
                                                                   ? category.name
                                                                   : `${category.name} (deactivated)`
                                                               : "—"}
                                                       </td>
-                                                      <td className={account ? undefined : table.muted}>
+                                                      <td
+                                                          className={cx(
+                                                              styles.txMeta,
+                                                              styles.txAccount,
+                                                              !account && table.muted,
+                                                          )}
+                                                      >
                                                           {account?.name ?? "—"}
                                                       </td>
-                                                      <td>{BUDGET_TREATMENT_LABELS[row.budgetTreatment]}</td>
-                                                      <td className={styles.note}>{row.note ?? ""}</td>
-                                                      <td className={table.num}>
+                                                      <td className={cx(styles.txMeta, styles.txType)}>
+                                                          {BUDGET_TREATMENT_LABELS[row.budgetTreatment]}
+                                                      </td>
+                                                      <td className={cx(styles.note, styles.txNote)}>
+                                                          {row.note ?? ""}
+                                                      </td>
+                                                      <td className={cx(table.num, styles.txAmount)}>
                                                           <Money value={row.amount} />
                                                       </td>
-                                                      <td>
+                                                      <td className={styles.txActions}>
                                                           <Button
                                                               size="row"
                                                               disabled={monthLocked || busy || open !== null}

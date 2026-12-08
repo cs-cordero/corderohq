@@ -36,3 +36,14 @@
     padding: 0 16px;
     font-size: var(--text-small);
 }
+
+/* On a phone the stepper fills the width, and "This month" takes the space between the arrows. */
+@media (max-width: 760px) {
+    .stepper {
+        flex: 1 1 100%;
+    }
+
+    .today {
+        flex: 1 1 auto;
+    }
+}

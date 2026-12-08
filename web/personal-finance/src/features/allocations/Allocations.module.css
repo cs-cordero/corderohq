@@ -101,3 +101,104 @@
     font-size: var(--label);
     line-height: 1.3;
 }
+
+/* On a phone each category is a block: the name and the current amount, then the spending of the month
+   before and the new amount input, then the Revert or Undo button. A group header and the Total show only
+   the new total. */
+@media (max-width: 760px) {
+    .page {
+        gap: 24px;
+    }
+
+    .modes {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    .categoryRow.categoryRow {
+        grid-template-areas:
+            "name current"
+            "spent input"
+            "actions actions";
+        align-items: center;
+        gap: 10px 12px;
+    }
+
+    .nameCell {
+        grid-area: name;
+    }
+
+    .currentCell {
+        grid-area: current;
+    }
+
+    .spentCell {
+        grid-area: spent;
+        justify-self: start;
+        color: var(--muted);
+        font-size: var(--text-small);
+    }
+
+    .inputCell {
+        grid-area: input;
+    }
+
+    .actionsCell {
+        grid-area: actions;
+    }
+
+    .table.table .actionsCell:not(:has(button)) {
+        display: none;
+    }
+
+    .amountInput {
+        width: 150px;
+    }
+
+    .groupRow.groupRow {
+        grid-template-areas: "name next";
+    }
+
+    .totalRow.totalRow {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-areas: "name now next";
+    }
+
+    :is(.groupRow, .totalRow) > .nameCell {
+        grid-area: name;
+    }
+
+    :is(.groupRow, .totalRow) > .nextTotal {
+        grid-area: next;
+    }
+
+    tr.totalRow > td.nowTotal {
+        grid-area: now;
+        color: var(--muted);
+        font-weight: 400;
+    }
+
+    tr.groupRow > td.nowTotal {
+        display: none;
+    }
+
+    .groupRow > .nameCell {
+        font-family: var(--font-display);
+        font-size: 22px;
+        text-transform: none;
+        color: var(--ink);
+    }
+
+    tr.editRow.editRow {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    tr.editRow.editRow > td {
+        padding: 14px 12px;
+    }
+
+    .scope,
+    .why {
+        flex: 1 1 100%;
+    }
+}

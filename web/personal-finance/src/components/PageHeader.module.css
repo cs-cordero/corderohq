@@ -51,3 +51,18 @@
     align-items: center;
     gap: 12px;
 }
+
+/* On a phone the controls go under the title and fill the width. */
+@media (max-width: 760px) {
+    .header {
+        gap: 12px;
+    }
+
+    .titleRow {
+        gap: 8px 12px;
+    }
+
+    .actions {
+        flex: 1 1 100%;
+    }
+}
