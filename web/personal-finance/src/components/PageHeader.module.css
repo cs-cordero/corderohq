@@ -27,6 +27,11 @@
     line-height: 1.1;
 }
 
+.note {
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
 .back {
     align-self: flex-start;
     display: inline-flex;

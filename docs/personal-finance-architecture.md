@@ -1721,7 +1721,8 @@ between Summary, Allocations, and Income keep the month.
 **The old pages.** The pages in `pages/` are the pages from before the new design:
 `NetWorthEntryPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
 only inside that block, so they cannot touch the new shell. An old page keeps its own light colours
-in the dark theme. Until Record month exists, `/net-worth/record` redirects to `/net-worth`.
+in the dark theme. Until the new Record month page exists, the old entry page is at
+`/net-worth/record`.
 
 `features/household/` is the Household page. It lists each person, with the birth month, the
 income sources, and the accounts of the person. Inactive accounts and deactivated sources count,
@@ -1736,6 +1737,15 @@ list and makes the save steps: the creates, the updates, the deactivations and r
 one reorder request with every account. A create is two requests, because the create route takes
 no cash flow role and no last four. The page puts the new id into the draft after the first
 request, so a second Save never creates the account again.
+
+`features/networth/` is the Net Worth page. It reads the history, the profiles, and the month view
+of the newest month. It shows the KPIs of the newest month, a line chart and a table for the range
+(12M, 3Y, or All), and the assets of the newest month by class. `networth.logic.ts` holds the rules.
+"Invested" is the total assets minus the real estate accounts that count in net worth. The class
+values use the carried value of a class with no stored value. "Change this year" compares with
+December of the year before, or with the first month of the year when that December has no record.
+The chart axis uses steps of 1, 2, 2.5, 5, or 10 times a power of ten, and does not have to include
+zero. A month with no record is not in the chart or the table.
 
 `features/income/` is the Income page. It shows a card for each income source, with the recurring
 incomes of the month, and the one-time incomes of the month. A change of a recurring income is a

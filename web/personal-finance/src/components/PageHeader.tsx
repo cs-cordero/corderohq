@@ -9,12 +9,14 @@ interface PageHeaderProps {
     tag?: ReactNode;
     /** A link above the title back to the page before, such as Transactions on Import CSV. */
     back?: { to: string; label: string };
+    /** A short muted line under the title, such as "Last recorded: Oct 2026". */
+    note?: ReactNode;
     /** The controls at the right, such as the `MonthStepper`. */
     actions?: ReactNode;
 }
 
 /** The header of a page: the title on the left and the page controls on the right. */
-export default function PageHeader({ title, tag, back, actions }: PageHeaderProps) {
+export default function PageHeader({ title, tag, back, note, actions }: PageHeaderProps) {
     return (
         <header className={styles.header}>
             <div className={styles.titleColumn}>
@@ -28,6 +30,7 @@ export default function PageHeader({ title, tag, back, actions }: PageHeaderProp
                     <h1 className={styles.title}>{title}</h1>
                     {tag}
                 </div>
+                {note && <div className={styles.note}>{note}</div>}
             </div>
             {actions && <div className={styles.actions}>{actions}</div>}
         </header>

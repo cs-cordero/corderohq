@@ -2,7 +2,6 @@ import { Fragment, useMemo, useState } from "react";
 import { fetchAllAccounts, fetchNetWorthMonth, saveNetWorthMonth, updateAccount } from "../api";
 import LoadingOverlay from "../components/LoadingOverlay";
 import MonthPicker from "../components/MonthPicker";
-import NetWorthHistoryPanel from "../components/NetWorthHistoryPanel";
 import StatusMessage from "../components/StatusMessage";
 import { currentYearMonth, formatCurrency, formatYearMonth, parseCurrencyInput } from "../format";
 import { useLoad, useStatus } from "../hooks";
@@ -56,7 +55,6 @@ export default function NetWorthEntryPage() {
     const [openNote, setOpenNote] = useState<string | null>(null);
     // Which account's "+ add asset class" picker is open.
     const [addingClassFor, setAddingClassFor] = useState<string | null>(null);
-    const [historyReloadKey, setHistoryReloadKey] = useState(0);
     const { status, showLoading, showError, showSuccess, clear } = useStatus();
 
     const isFuture = yearMonth > currentYearMonth();
@@ -221,7 +219,6 @@ export default function NetWorthEntryPage() {
             showSuccess(`Saved ${formatYearMonth(yearMonth)}`);
             setTimeout(clear, 3000);
             load();
-            setHistoryReloadKey((k) => k + 1);
         } catch (err) {
             showError(err);
         }
@@ -476,15 +473,6 @@ export default function NetWorthEntryPage() {
                             )}
                         </>
                     )}
-                </section>
-
-                {/* Right pane: historical values + net-worth-over-time chart. */}
-                <section className="networth-pane networth-history-pane">
-                    <NetWorthHistoryPanel
-                        reloadKey={historyReloadKey}
-                        selectedMonth={yearMonth}
-                        onSelectMonth={setYearMonth}
-                    />
                 </section>
             </div>
         </div>
