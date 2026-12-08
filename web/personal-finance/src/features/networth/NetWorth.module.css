@@ -1,0 +1,395 @@
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+}
+
+/* The text in place of the content while the data loads. */
+.loading {
+    margin: 0;
+    color: var(--muted);
+}
+
+/* The chart and the assets by class, side by side on a wide screen. */
+.charts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 40px 48px;
+}
+
+.chartSection {
+    display: flex;
+    flex: 3 1 560px;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+
+.panelHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.panelTitle {
+    margin: 0;
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.panelNote {
+    color: var(--muted);
+    font-size: var(--label);
+}
+
+/* The chart. The plot leaves room at the right for the grid labels, and at the bottom for the month labels. */
+.chart {
+    position: relative;
+    height: 300px;
+}
+
+/* A side swipe on a touch screen moves the popup. An up or down swipe still scrolls the page. */
+.plot {
+    position: absolute;
+    inset: 8px 76px 28px 0;
+    touch-action: pan-y;
+}
+
+.gridLine {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: 1px;
+    background: var(--soft);
+}
+
+.gridLabel {
+    position: absolute;
+    left: 100%;
+    margin-left: 14px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+    transform: translateY(-50%);
+}
+
+.baseLine {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 1px;
+    background: var(--line);
+}
+
+.line {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.line path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.75;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+.dot {
+    position: absolute;
+    border: 1.5px solid var(--accent);
+    background: var(--bg);
+    transform: translate(-50%, -50%);
+}
+
+.endDot {
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    background: var(--accent);
+    transform: translate(-50%, -50%);
+}
+
+/* The dot of the month under the pointer. */
+.dot.activeDot,
+.endDot.activeDot {
+    width: 11px;
+    height: 11px;
+    border-width: 2px;
+    background: var(--accent);
+}
+
+/* The popup of the month under the pointer. It sits above the dot, and moves in at the two ends of the plot. */
+.popup {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 10px;
+    border: 1px solid var(--ink);
+    background: var(--bg);
+    box-shadow: 0 6px 18px rgb(14 17 22 / 18%);
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translate(-50%, calc(-100% - 12px));
+}
+
+.popupStart {
+    transform: translate(-12px, calc(-100% - 12px));
+}
+
+.popupEnd {
+    transform: translate(calc(-100% + 12px), calc(-100% - 12px));
+}
+
+.popupMonth {
+    color: var(--muted);
+    font-size: var(--label);
+}
+
+.popupValue {
+    font-weight: 600;
+}
+
+.xLabel {
+    position: absolute;
+    top: 100%;
+    margin-top: 10px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+    transform: translateX(-50%);
+}
+
+/* Assets by class. */
+.classes {
+    display: flex;
+    flex: 1 1 280px;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+
+.pie {
+    display: block;
+    width: 184px;
+    height: 184px;
+    margin: 4px auto 6px;
+    overflow: visible;
+}
+
+.pie :is(path, circle) {
+    stroke: var(--bg);
+    stroke-width: 0.024;
+    stroke-linejoin: round;
+}
+
+.classList {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--ink);
+}
+
+.classRow {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 11px 0 12px;
+    border-bottom: 1px solid var(--soft);
+}
+
+.classLine {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.className {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.swatch {
+    flex: none;
+    width: 10px;
+    height: 10px;
+}
+
+.classFigures {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+}
+
+.percent {
+    min-width: 52px;
+    color: var(--muted);
+    text-align: right;
+}
+
+.bar {
+    height: 3px;
+    background: var(--soft);
+}
+
+.barFill {
+    height: 100%;
+}
+
+.classTotal {
+    padding-top: 12px;
+    font-weight: 600;
+}
+
+.classTotal .percent {
+    color: inherit;
+}
+
+.classInvested {
+    padding-top: 6px;
+    color: var(--muted);
+}
+
+/* The balances table. The account column stays in view when the table scrolls to the side. */
+.balances {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.balanceScroll {
+    border-top: 1px solid var(--ink);
+}
+
+.balanceTable {
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.stickyHead,
+.stickyCell,
+.sectionHead {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    border-right: 1px solid var(--line);
+    background: var(--bg);
+    text-align: left;
+}
+
+.stickyHead {
+    z-index: 2;
+    min-width: 220px;
+    padding: 12px 24px 10px 10px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.monthHead {
+    min-width: 92px;
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--label);
+    font-weight: 400;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.sectionHead {
+    padding: 22px 24px 8px 10px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-weight: 500;
+}
+
+.sectionCell {
+    border-bottom: 1px solid var(--line);
+}
+
+.stickyCell {
+    padding: 9px 24px 9px 10px;
+    border-bottom: 1px solid var(--soft);
+    font-weight: 400;
+    white-space: nowrap;
+}
+
+.meta {
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.valueCell {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--soft);
+    text-align: right;
+    white-space: nowrap;
+}
+
+/* The column of the newest month. */
+.latestColumn {
+    background: var(--hi);
+}
+
+.monthHead.latestColumn {
+    color: var(--ink);
+}
+
+.balanceRow:nth-child(even of .balanceRow) > * {
+    background: var(--stripe);
+}
+
+/* An account that does not count in net worth stays in the table, muted. */
+.excluded > * {
+    color: var(--muted);
+}
+
+.none {
+    color: var(--muted);
+}
+
+.noteTip {
+    margin-right: 8px;
+    vertical-align: -2px;
+}
+
+.noteDot {
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    background: var(--accent);
+}
+
+.totalRow > * {
+    padding-top: 11px;
+    padding-bottom: 11px;
+    border-top: 1px solid var(--line);
+    border-bottom: 0;
+}
+
+.totalRow.totalFirst > *,
+.totalRow.netWorthRow > * {
+    border-top-color: var(--ink);
+}
+
+.netWorthRow > * {
+    font-weight: 600;
+}
+
+.totalName {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}

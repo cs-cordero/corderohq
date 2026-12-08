@@ -178,10 +178,6 @@
         flex-basis: 42%;
     }
 
-    .networth-history-pane {
-        flex-basis: 58%;
-    }
-
     @media (max-width: 1100px) {
         .networth-split {
             flex-direction: column;
@@ -194,90 +190,6 @@
 
     .pane-title {
         margin: 0 0 0.75rem;
-    }
-
-    /* --- History table (wide, horizontally scrollable, sticky account column) --- */
-    .networth-history-scroll {
-        overflow-x: auto;
-        border: 1px solid #e2e8f0;
-        border-radius: 6px;
-    }
-
-    .networth-history-table {
-        margin: 0;
-        white-space: nowrap;
-        /* Fixed layout + explicit column widths so the separate accounts and totals
-           tables line up column-for-column and share one horizontal scroll. */
-        table-layout: fixed;
-        width: max-content;
-    }
-
-    .nw-hist-label-col {
-        width: 200px;
-    }
-
-    .nw-hist-month-col {
-        width: 150px;
-    }
-
-    /* Account names may be long — let the sticky label column wrap within its width
-       instead of overflowing (month/number cells keep the table's nowrap). */
-    .networth-history-table .nw-sticky-col {
-        white-space: normal;
-        word-break: break-word;
-    }
-
-    /* The totals live in their own table; a gap above it is the hard separation from
-       the last account row. */
-    .networth-totals-table {
-        margin-top: 0.85rem;
-    }
-
-    .nw-sticky-col {
-        position: sticky;
-        left: 0;
-        background: #fff;
-        text-align: left;
-        font-weight: 500;
-        z-index: 1;
-    }
-
-    .networth-history-table thead .nw-sticky-col {
-        z-index: 2;
-    }
-
-    .nw-month-btn {
-        background: none;
-        border: none;
-        cursor: pointer;
-        font: inherit;
-        color: #2563eb;
-        padding: 0;
-    }
-
-    .nw-month-btn:hover {
-        text-decoration: underline;
-    }
-
-    .nw-selected {
-        background: #eff6ff;
-    }
-
-    .nw-group-row td {
-        background: #f1f5f9;
-        font-weight: 600;
-        font-size: 0.8rem;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        color: #64748b;
-        padding: 0; /* the sticky label owns the padding so it can pin to the left edge */
-    }
-
-    .nw-group-label {
-        position: sticky;
-        left: 0;
-        display: inline-block;
-        padding: 0.6rem 0.75rem; /* matches .data-table td so it aligns with the Account column */
     }
 
     .nw-total-row td {
@@ -293,88 +205,6 @@
 
     .muted {
         color: #cbd5e1;
-    }
-
-    /* --- Net-worth-over-time chart (single-series line) --- */
-    .networth-chart {
-        position: relative;
-    }
-
-    .networth-chart svg {
-        width: 100%;
-        height: auto;
-        display: block;
-    }
-
-    .nw-chart-grid {
-        stroke: #eef2f6;
-        stroke-width: 1;
-    }
-
-    .nw-chart-zero {
-        stroke: #94a3b8;
-        stroke-width: 1;
-        stroke-dasharray: 3 3;
-    }
-
-    .nw-chart-axis {
-        fill: #94a3b8;
-        font-size: 13px;
-    }
-
-    .nw-chart-area {
-        fill: rgba(37, 99, 235, 0.1);
-        stroke: none;
-    }
-
-    .nw-chart-line {
-        fill: none;
-        stroke: #2563eb;
-        stroke-width: 2;
-        stroke-linejoin: round;
-        stroke-linecap: round;
-    }
-
-    .nw-chart-dot {
-        fill: #2563eb;
-    }
-
-    .nw-chart-dot-active {
-        fill: #1d4ed8;
-        stroke: #fff;
-        stroke-width: 2;
-    }
-
-    .nw-chart-crosshair {
-        stroke: #cbd5e1;
-        stroke-width: 1;
-        stroke-dasharray: 3 3;
-    }
-
-    .nw-chart-last-label {
-        fill: #2563eb;
-        font-size: 14px;
-        font-weight: 600;
-        /* White halo so the callout stays legible where it overlaps a y-axis number. */
-        paint-order: stroke;
-        stroke: #ffffff;
-        stroke-width: 3px;
-        stroke-linejoin: round;
-    }
-
-    .nw-chart-tooltip {
-        position: absolute;
-        top: 6px;
-        right: 6px;
-        background: #0f172a;
-        color: #fff;
-        padding: 0.35rem 0.55rem;
-        border-radius: 5px;
-        font-size: 0.8rem;
-        display: flex;
-        flex-direction: column;
-        gap: 1px;
-        pointer-events: none;
     }
 
     input[type="text"],
@@ -564,25 +394,9 @@
         vertical-align: middle;
     }
 
-    /* "Deactivated" badge — slate/gray, distinct from the amber Excluded badge. */
-    .nw-deactivated-badge {
-        margin-left: 0.4rem;
-        vertical-align: middle;
-        background: #64748b;
-        color: #fff;
-    }
-
     /* Second Save button at the bottom of a long record form. */
     .nw-bottom-save {
         margin-top: 1rem;
-    }
-
-    /* History cell note indicator (hover shows the note text via title). */
-    .nw-note-dot {
-        color: #2563eb;
-        font-size: 0.6em;
-        margin-left: 2px;
-        cursor: help;
     }
 
     /* Account type shown as a muted sub-line under the name (its own column was

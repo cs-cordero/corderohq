@@ -5,6 +5,7 @@ import AllocationsPage from "../features/allocations/AllocationsPage";
 import ImportPage from "../features/import/ImportPage";
 import HouseholdPage from "../features/household/HouseholdPage";
 import IncomePage from "../features/income/IncomePage";
+import NetWorthPage from "../features/networth/NetWorthPage";
 import SummaryPage from "../features/summary/SummaryPage";
 import TransactionsPage from "../features/transactions/TransactionsPage";
 import AdminToolsPage from "../pages/AdminToolsPage";
@@ -41,16 +42,16 @@ export const ROUTES: RouteObject[] = [
             { path: "income", element: <IncomePage /> },
             { path: "transactions", element: <TransactionsPage /> },
             { path: "transactions/import", element: <ImportPage /> },
+            { path: "net-worth", element: <NetWorthPage /> },
+            // CP12 makes the new Record month page. Until then the old entry page is here.
             {
-                path: "net-worth",
+                path: "net-worth/record",
                 element: (
                     <LegacyPage>
                         <NetWorthEntryPage />
                     </LegacyPage>
                 ),
             },
-            // CP11 makes the Record month page.
-            { path: "net-worth/record", element: <Navigate to="/net-worth" replace /> },
             { path: "accounts", element: <AccountsPage /> },
             { path: "household", element: <HouseholdPage /> },
             {
