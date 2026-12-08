@@ -71,20 +71,19 @@ class UpdateTransactionArgs:
 
 
 def parse_create_transaction_args(
-    payload: Mapping[str, Any], *, year_month: str, require_category: bool = True
+    payload: Mapping[str, Any], *, require_category: bool = True
 ) -> CreateTransactionArgs:
     """Convert the body of a new transaction into checked fields. Raise ValueError for bad input.
 
-    With `require_category=False`, a BUDGET_IMPACTING transaction with no category passes. It does not check
-    that the account exists.
+    The `transactionDate` must be a real date, as YYYY-MM-DD, and its first seven characters are the month. With
+    `require_category=False`, a BUDGET_IMPACTING transaction with no category passes. It does not check that the
+    account or the category exists.
     """
 
-    transaction_date = payload.get("transactionDate")
-    if not isinstance(transaction_date, str) or not transaction_date.strip():
-        raise ValueError("transactionDate is required")
+    transaction_date = parse_transaction_date(payload.get("transactionDate"))
     return CreateTransactionArgs(
-        year_month=year_month,
-        transaction_date=transaction_date.strip(),
+        year_month=transaction_date[:7],
+        transaction_date=transaction_date,
         description=_parse_description(payload.get("description")),
         amount=_parse_amount(payload.get("amount")),
         classification=parse_classification(

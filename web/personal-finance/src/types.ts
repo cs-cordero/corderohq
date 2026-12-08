@@ -183,7 +183,6 @@ export interface ParsedTransaction {
     pairWith: PairWith;
     fingerprint: string;
     duplicate: boolean; // the table holds this row already
-    note?: string; // set on the review screen only
 }
 
 // A closed set, so that the UI can show something different for each issue. If you add an

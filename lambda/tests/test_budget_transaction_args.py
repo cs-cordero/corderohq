@@ -17,7 +17,7 @@ _STORED = {"yearMonth": "2026-03", "sortId": "s", "transactionDate": "2026-03-15
 class TestParseCreateTransactionArgs:
     def test_parses_the_fields(self) -> None:
         body = {**_BODY, "accountId": " acct1 ", "note": "  work trip  "}
-        assert parse_create_transaction_args(body, year_month="2026-03") == CreateTransactionArgs(
+        assert parse_create_transaction_args(body) == CreateTransactionArgs(
             year_month="2026-03",
             transaction_date="2026-03-15",
             description="Coffee",
@@ -28,7 +28,7 @@ class TestParseCreateTransactionArgs:
         )
 
     def test_to_item_leaves_out_absent_values(self) -> None:
-        new = parse_create_transaction_args({**_BODY, "budgetTreatment": "SKIP", "note": "  "}, year_month="2026-03")
+        new = parse_create_transaction_args({**_BODY, "budgetTreatment": "SKIP", "note": "  "})
         assert new.to_item() == {
             "yearMonth": "2026-03",
             "transactionDate": "2026-03-15",
@@ -39,21 +39,23 @@ class TestParseCreateTransactionArgs:
 
     def test_budget_without_category_passes_when_not_required(self) -> None:
         body = {key: value for key, value in _BODY.items() if key != "categoryId"}
-        new = parse_create_transaction_args(body, year_month="2026-03", require_category=False)
+        new = parse_create_transaction_args(body, require_category=False)
         assert new.classification == Classification(BudgetTreatment.BUDGET_IMPACTING, None)
         with pytest.raises(ValueError, match="categoryId is required"):
-            parse_create_transaction_args(body, year_month="2026-03")
+            parse_create_transaction_args(body)
 
     def test_note_length_limit(self) -> None:
         at_limit = "x" * NOTE_MAX_LENGTH
-        assert parse_create_transaction_args({**_BODY, "note": at_limit}, year_month="2026-03").note == at_limit
+        assert parse_create_transaction_args({**_BODY, "note": at_limit}).note == at_limit
         with pytest.raises(ValueError, match="note must be at most"):
-            parse_create_transaction_args({**_BODY, "note": at_limit + "x"}, year_month="2026-03")
+            parse_create_transaction_args({**_BODY, "note": at_limit + "x"})
 
     @pytest.mark.parametrize(
         ("change", "message"),
         [
-            ({"transactionDate": ""}, "transactionDate is required"),
+            ({"transactionDate": ""}, "transactionDate must be a date"),
+            ({"transactionDate": "10/30/2026"}, "transactionDate must be a date"),
+            ({"transactionDate": "2026-02-30"}, "is not a real date"),
             ({"description": "  "}, "description must not be empty"),
             ({"amount": True}, "amount must be an integer"),
             ({"amount": "5"}, "amount must be an integer"),
@@ -63,7 +65,7 @@ class TestParseCreateTransactionArgs:
     )
     def test_rejects_bad_values(self, change: dict[str, object], message: str) -> None:
         with pytest.raises(ValueError, match=message):
-            parse_create_transaction_args({**_BODY, **change}, year_month="2026-03")
+            parse_create_transaction_args({**_BODY, **change})
 
 
 class TestParseUpdateTransactionArgs:

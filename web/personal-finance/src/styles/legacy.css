@@ -707,34 +707,6 @@
         gap: 0.75rem;
     }
 
-    /* Upload */
-    .upload-section {
-        background: #fff;
-        padding: 1.5rem;
-        border-radius: 8px;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-    }
-
-    .upload-controls {
-        display: flex;
-        gap: 1rem;
-        align-items: center;
-        flex-wrap: wrap;
-        margin-top: 0.75rem;
-    }
-
-    .upload-controls label {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        font-size: 0.9rem;
-    }
-
-    .done-section {
-        text-align: center;
-        padding: 2rem;
-    }
-
     .hint {
         color: #64748b;
         font-size: 0.9rem;
@@ -797,76 +769,9 @@
         text-align: center;
     }
 
-    .summary-group-header {
-        background: #f1f5f9;
-        font-weight: 700;
-    }
-
-    .summary-group-header td {
-        padding-top: 0.5rem;
-    }
-
     .inactive-categories {
         margin-top: 2rem;
         color: #64748b;
-    }
-
-    .badge-refund {
-        background: #dbeafe;
-        color: #1e40af;
-        margin-left: 0.5rem;
-    }
-
-    /* Upload review: a row that the table holds already, and a row to look at first. */
-    .badge-duplicate {
-        background: #f1f5f9;
-        color: #475569;
-    }
-
-    .badge-review {
-        background: #fef3c7;
-        color: #92400e;
-        margin-right: 0.25rem;
-    }
-
-    .amount-refund {
-        color: #1e40af;
-        font-weight: 600;
-    }
-
-    .row-has-issue {
-        background: #fff7ed;
-    }
-
-    .row-issues {
-        display: flex;
-        flex-direction: column;
-        gap: 0.25rem;
-    }
-
-    .badge-issue {
-        font-size: 0.7rem;
-        text-transform: none;
-    }
-
-    .badge-issue-missing_category {
-        background: #fef3c7;
-        color: #78350f;
-    }
-
-    .badge-issue-locked_month {
-        background: #fee2e2;
-        color: #991b1b;
-    }
-
-    .hint.warn {
-        color: #991b1b;
-        font-weight: 600;
-    }
-
-    .hint-admin {
-        color: #9a3412;
-        font-style: italic;
     }
 
     .badge-category_hard_delete {
@@ -993,17 +898,6 @@
         border-top-color: #2563eb;
         border-radius: 50%;
         animation: spin 0.8s linear infinite;
-    }
-
-    /* Removed row (soft delete in upload preview) */
-    .removed-row td {
-        color: #94a3b8;
-        text-decoration: line-through;
-    }
-
-    .removed-row select {
-        pointer-events: none;
-        opacity: 0.5;
     }
 
     /* Sortable columns */
