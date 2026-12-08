@@ -94,3 +94,86 @@
 .table .totalValue {
     padding-right: 22px;
 }
+
+/* On a phone each account is a block. Its name and its note input come first. Then each class has a line
+   with the class and the value of the month before on the left, and the input on the right. A class row
+   after the first has an empty name cell and an empty note cell, and they do not show. */
+@media (max-width: 760px) {
+    .page {
+        gap: 24px;
+    }
+
+    .account:nth-child(even of .account) > tr {
+        background: transparent;
+    }
+
+    tr.classRow.classRow {
+        grid-template-areas:
+            "account account"
+            "note note"
+            "class value"
+            "previous value";
+        align-items: start;
+        gap: 0 12px;
+    }
+
+    .table .classRow > :is(th, td) {
+        padding: 0;
+        border-top: 0;
+    }
+
+    .table .firstClassRow {
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+    }
+
+    .classRow {
+        padding-bottom: 10px;
+    }
+
+    .cAccount {
+        grid-area: account;
+    }
+
+    .cNote {
+        grid-area: note;
+        margin-bottom: 10px;
+    }
+
+    .cNote > * {
+        width: 100%;
+    }
+
+    .table .cAccount:empty,
+    .table .cNote:empty {
+        display: none;
+    }
+
+    .table .cAccount:not(:empty) {
+        margin-bottom: 8px;
+    }
+
+    .table td.cClass {
+        grid-area: class;
+        padding-top: 4px;
+        color: var(--ink);
+    }
+
+    .table td.cPrevious {
+        grid-area: previous;
+        justify-self: start;
+        font-size: var(--text-small);
+    }
+
+    .cValue {
+        grid-area: value;
+    }
+
+    .table .totalValue {
+        padding-right: 0;
+    }
+
+    .table tr:has(> .totalValue) {
+        padding: 14px 0;
+    }
+}

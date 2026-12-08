@@ -33,3 +33,9 @@
     background: var(--ink);
     color: var(--bg);
 }
+
+@media (max-width: 760px) {
+    .override {
+        height: 44px;
+    }
+}

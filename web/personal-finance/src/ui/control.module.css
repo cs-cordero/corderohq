@@ -67,3 +67,11 @@
     margin-top: -6px;
     pointer-events: none;
 }
+
+/* On a phone, each size is 44px high, as in the mobile mockups. */
+@media (max-width: 760px) {
+    .row,
+    .form {
+        height: 44px;
+    }
+}

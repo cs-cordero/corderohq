@@ -37,7 +37,7 @@ export default function OneTimeSection({ ctx }: { ctx: IncomeContext }) {
                 </p>
             ) : (
                 <div className={table.scroll}>
-                    <table className={cx(table.table, styles.oneTimeTable)}>
+                    <table className={cx(table.table, table.stack, styles.oneTimeTable)}>
                         <thead>
                             <tr>
                                 <th scope="col" className={table.head}>
@@ -65,21 +65,26 @@ export default function OneTimeSection({ ctx }: { ctx: IncomeContext }) {
                                 const id = item.plannedIncomeId;
                                 const deductions = item.deductions.reduce((sum, d) => sum + d.amount, 0);
                                 return [
-                                    <tr key={id} className={table.row}>
-                                        <th scope="row">{item.label}</th>
-                                        <td className={item.sourceLabel ? undefined : table.muted}>
+                                    <tr key={id} className={cx(table.row, styles.oneTimeRow)}>
+                                        <th scope="row" className={styles.otLabel}>
+                                            {item.label}
+                                        </th>
+                                        <td
+                                            className={cx(styles.otSource, !item.sourceLabel && table.muted)}
+                                            data-label="Source"
+                                        >
                                             {item.sourceLabel ?? "—"}
                                         </td>
-                                        <td className={table.num}>
+                                        <td className={cx(table.num, styles.otGross)} data-label="Gross">
                                             <Money value={item.gross} />
                                         </td>
-                                        <td className={table.num}>
+                                        <td className={cx(table.num, styles.otDeductions)} data-label="Deductions">
                                             <Money value={deductions} />
                                         </td>
-                                        <td className={table.num}>
+                                        <td className={cx(table.num, styles.otNet)}>
                                             <Money value={item.net} />
                                         </td>
-                                        <td>
+                                        <td className={styles.otActions}>
                                             <div className={styles.rowActions}>
                                                 <Button
                                                     size="row"
@@ -112,7 +117,7 @@ export default function OneTimeSection({ ctx }: { ctx: IncomeContext }) {
                                         </td>
                                     </tr>,
                                     ui.removeOneTime === id && (
-                                        <tr key={`${id}-confirm`}>
+                                        <tr key={`${id}-confirm`} className={styles.confirmRow}>
                                             <td colSpan={6}>
                                                 <InlineConfirm
                                                     label={`Remove ${item.label}`}

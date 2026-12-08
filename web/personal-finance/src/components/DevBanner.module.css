@@ -64,3 +64,10 @@
     color: var(--dev-problem);
     font-weight: 600;
 }
+
+/* On a phone the app has its own sticky top bar, so the banner scrolls away with the page. */
+@media (max-width: 760px) {
+    .banner {
+        position: relative;
+    }
+}

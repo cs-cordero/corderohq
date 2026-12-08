@@ -334,3 +334,107 @@
     flex-wrap: wrap;
     gap: 8px;
 }
+
+/* On a phone each row of the review is a block: the description and the amount, then the date and the
+   remove or restore button, then the type and the category side by side, then the note. */
+@media (max-width: 760px) {
+    .page {
+        gap: 24px;
+    }
+
+    .steps {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .step {
+        justify-content: center;
+        padding: 0 6px;
+    }
+
+    .drop {
+        min-height: 140px;
+    }
+
+    .uploadButtons > *,
+    .stripButtons > *,
+    .doneButtons > * {
+        flex: 1 1 0;
+    }
+
+    .stripButtons,
+    .doneButtons {
+        flex: 1 1 100%;
+    }
+
+    tr.importRow.importRow {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-areas:
+            "description amount"
+            "date action"
+            "type category"
+            "note note";
+        align-items: center;
+        gap: 8px;
+    }
+
+    .table .importRow > :is(th, td) {
+        padding: 0;
+    }
+
+    .cDescription {
+        grid-area: description;
+    }
+
+    .cAmount {
+        grid-area: amount;
+    }
+
+    .cDate {
+        grid-area: date;
+        text-align: left;
+        font-size: var(--text-small);
+    }
+
+    tr.importRow > td.cDate {
+        text-align: left;
+    }
+
+    .cAction {
+        grid-area: action;
+        justify-self: end;
+    }
+
+    .cType {
+        grid-area: type;
+    }
+
+    .cCategory {
+        grid-area: category;
+    }
+
+    .cNote {
+        grid-area: note;
+    }
+
+    .cControl > * {
+        width: 100%;
+    }
+
+    tr.flagRow.flagRow {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .table tr.flagRow > td {
+        padding: 0 0 12px;
+    }
+
+    .flagButtons {
+        flex: 1 1 100%;
+        margin-left: 0;
+    }
+
+    .flagButtons > button {
+        flex: 1 1 0;
+    }
+}

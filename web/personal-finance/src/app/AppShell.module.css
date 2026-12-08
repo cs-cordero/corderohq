@@ -150,19 +150,118 @@
     max-width: 1220px;
 }
 
-/* On a narrow screen the sidebar links wrap in a row, and the group titles and the footer hide. */
+/* The top bar, the close button of the drawer, and the backdrop show only on a narrow screen. */
+.topBar,
+.navClose,
+.backdrop {
+    display: none;
+}
+
+.menuButton,
+.navClose {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+}
+
+.topBarMark {
+    display: block;
+    width: 26px;
+    height: 26px;
+}
+
+.topBarBrand {
+    font-size: 18px;
+}
+
+/* On a narrow screen a top bar replaces the sidebar. Its button opens the sidebar as a drawer from the left,
+   with a dark backdrop over the page. The values come from the mobile mockups. */
 @media (max-width: 760px) {
-    .navSections,
-    .navItems {
-        flex-direction: row;
-        flex-wrap: wrap;
+    .app {
+        display: block;
     }
 
-    .navHead {
-        display: none;
+    .topBar {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 56px;
+        padding: 0 8px 0 4px;
+        background: var(--bg);
+        border-bottom: 1px solid var(--line);
     }
 
-    .navFoot {
+    .menuButton,
+    .navClose {
+        display: flex;
+    }
+
+    .navClose {
+        margin-left: auto;
+    }
+
+    .nav {
         display: none;
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 45;
+        width: min(320px, 84vw);
+        padding: 6px 12px 20px;
+        overflow-y: auto;
+        gap: 22px;
+        box-shadow: 12px 0 40px rgb(14 17 22 / 18%);
+    }
+
+    .navOpen {
+        display: flex;
+    }
+
+    .brandRow {
+        height: 52px;
+        gap: 8px;
+        padding-left: 6px;
+    }
+
+    .brandMark {
+        width: 28px;
+        height: 28px;
+    }
+
+    .brand {
+        font-size: 18px;
+    }
+
+    .navLink {
+        min-height: 44px;
+    }
+
+    .footButton {
+        min-height: 44px;
+    }
+
+    .backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 44;
+        padding: 0;
+        border: 0;
+        background: rgb(14 17 22 / 45%);
+        cursor: pointer;
+    }
+
+    .main {
+        padding: 20px 16px 40px;
     }
 }

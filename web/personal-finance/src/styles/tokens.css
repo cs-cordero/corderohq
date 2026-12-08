@@ -106,3 +106,12 @@
 
     color-scheme: dark;
 }
+
+/* A phone: a smaller page title, and a 44px minimum touch target. */
+@media (max-width: 760px) {
+    :root,
+    [data-theme] {
+        --h1: 30px;
+        --target: 44px;
+    }
+}

@@ -174,3 +174,47 @@
     color: var(--muted);
     font-size: var(--text-small);
 }
+
+/* On a phone the buttons of a group or a category go to their own line under the name, and the fields of a
+   form each take the full width. */
+@media (max-width: 760px) {
+    .form {
+        padding: 16px;
+    }
+
+    .wide,
+    .amount,
+    .formButtons {
+        flex: 1 1 100%;
+        width: auto;
+    }
+
+    .formButtons > * {
+        flex: 1 1 0;
+    }
+
+    .groupActions {
+        flex: 1 1 100%;
+        margin-left: 0;
+    }
+
+    .row {
+        padding-right: 0;
+    }
+
+    .rowActions {
+        flex: 1 1 100%;
+        flex-wrap: nowrap;
+    }
+
+    /* The group select between Rename and Deactivate takes the space that is left. */
+    .rowActions > :nth-child(2) {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .systemNote,
+    .confirm {
+        padding-left: 0;
+    }
+}

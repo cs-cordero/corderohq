@@ -1670,6 +1670,14 @@ React and TypeScript, built by Vite. The router is React Router 8 (`react-router
 - A component keeps its styles in a CSS Module next to it. `styles/type.module.css` holds the label
   style and the figure style, and `styles/table.module.css` holds the table classes. A page never
   writes a colour, a font, or a border value.
+- The app has a phone layout at a width of 760px or less. Each CSS Module holds its phone rules in a
+  `@media (max-width: 760px)` block. There are no separate phone components. On a phone, a top bar
+  with a menu button replaces the sidebar, and the button opens the sidebar as a drawer. The controls
+  are 44px high, the KPIs are in two columns, and the save bar goes from edge to edge.
+- A table with the `stack` class of `styles/table.module.css` becomes a list of blocks on a phone.
+  Each row is a CSS grid or a flex row, and the page gives each cell its place. A cell with
+  `data-label` shows that label before its value, because the column heads do not show. The Net Worth
+  balances table does not stack. It scrolls to the side, with the account column fixed.
 
 The shared parts of the new pages:
 

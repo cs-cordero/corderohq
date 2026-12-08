@@ -23,7 +23,7 @@ export default function SummaryTable({ month, data }: { month: string; data: Sum
 
     return (
         <section aria-label="Categories" className={table.scroll}>
-            <table className={cx(table.table, styles.table)}>
+            <table className={cx(table.table, table.stack, styles.table)}>
                 <colgroup>
                     <col />
                     <col className={styles.numColumn} />
@@ -52,10 +52,12 @@ export default function SummaryTable({ month, data }: { month: string; data: Sum
                 </thead>
                 {buckets.map(({ group, rows }) => (
                     <tbody key={group?.groupId ?? "ungrouped"}>
-                        <tr className={table.group}>
-                            <th scope="rowgroup">{group?.name ?? "Ungrouped"}</th>
+                        <tr className={cx(table.group, styles.groupRow)}>
+                            <th scope="rowgroup" className={styles.nameCell}>
+                                {group?.name ?? "Ungrouped"}
+                            </th>
                             <TotalCells totals={sumRows(rows)} />
-                            <td />
+                            <td className={table.phoneHide} />
                         </tr>
                         {rows.map((row) => {
                             const marker = carryMarker(
@@ -64,24 +66,27 @@ export default function SummaryTable({ month, data }: { month: string; data: Sum
                                 future,
                             );
                             return (
-                                <tr key={row.categoryId} className={table.row}>
-                                    <th scope="row">
+                                <tr key={row.categoryId} className={cx(table.row, styles.categoryRow)}>
+                                    <th scope="row" className={styles.nameCell}>
                                         <CategoryName
                                             row={row}
                                             inactive={categoryById.get(row.categoryId)?.active === false}
                                         />
                                     </th>
-                                    <td className={table.num}>
+                                    <td className={cx(table.num, styles.budgetCell)} data-label="Budget">
                                         {marker && <CarryMarker kind={marker} />}
                                         <Money value={row.budgeted} />
                                     </td>
-                                    <td className={cx(table.num, row.actual === 0 && table.muted)}>
+                                    <td className={cx(table.num, styles.actualCell, row.actual === 0 && table.muted)}>
                                         {row.actual === 0 ? "—" : <Money value={row.actual} />}
                                     </td>
-                                    <td className={cx(table.num, row.delta < 0 && table.warn)}>
+                                    <td
+                                        className={cx(table.num, styles.remainingCell, row.delta < 0 && table.warn)}
+                                        data-label="Left"
+                                    >
                                         <Money value={row.delta} />
                                     </td>
-                                    <td>
+                                    <td className={styles.barCell}>
                                         <ProgressBar
                                             value={row.budgeted === 0 ? 0 : (row.actual / row.budgeted) * 100}
                                             tone={row.delta < 0 ? "warn" : "accent"}
@@ -93,34 +98,37 @@ export default function SummaryTable({ month, data }: { month: string; data: Sum
                     </tbody>
                 ))}
                 <tbody>
-                    <tr className={table.total}>
-                        <th scope="row">Total</th>
-                        <TotalCells totals={summary.totals} warnWhenNegative />
-                        <td />
+                    <tr className={cx(table.total, styles.totalRow)}>
+                        <th scope="row" className={styles.nameCell}>
+                            Total
+                        </th>
+                        <TotalCells totals={summary.totals} warnWhenNegative labelled />
+                        <td className={table.phoneHide} />
                     </tr>
                     {/* Off-budget money is not in the Total, so the Total shows no false overspend. The last
                         row adds it back, to show all the money spent. */}
+                    {/* On a phone these two rows show only the Actual, as in the mockup. */}
                     <tr className={table.extra}>
                         <th scope="row">Off-budget</th>
-                        <td className={table.num}>
+                        <td className={cx(table.num, table.phoneHide)}>
                             <Money value={0} />
                         </td>
                         <td className={table.num}>
                             <Money value={summary.offBudget.actual} />
                         </td>
-                        <td />
-                        <td />
+                        <td className={table.phoneHide} />
+                        <td className={table.phoneHide} />
                     </tr>
-                    <tr className={table.extra}>
+                    <tr className={cx(table.extra, styles.grandTotalRow)}>
                         <th scope="row">Total + off-budget</th>
-                        <td className={table.num}>
+                        <td className={cx(table.num, table.phoneHide)}>
                             <Money value={summary.totalsWithOffBudget.budgeted} />
                         </td>
                         <td className={table.num}>
                             <Money value={summary.totalsWithOffBudget.actual} />
                         </td>
-                        <td />
-                        <td />
+                        <td className={table.phoneHide} />
+                        <td className={table.phoneHide} />
                     </tr>
                 </tbody>
             </table>
@@ -128,17 +136,31 @@ export default function SummaryTable({ month, data }: { month: string; data: Sum
     );
 }
 
-/** The Budgeted, Actual, and Remaining cells of a group header row or of the Total row. */
-function TotalCells({ totals, warnWhenNegative = false }: { totals: Totals; warnWhenNegative?: boolean }) {
+/**
+ * The Budgeted, Actual, and Remaining cells of a group header row or of the Total row. With `labelled`, each
+ * cell shows its column name on a phone.
+ */
+function TotalCells({
+    totals,
+    warnWhenNegative = false,
+    labelled = false,
+}: {
+    totals: Totals;
+    warnWhenNegative?: boolean;
+    labelled?: boolean;
+}) {
     return (
         <>
-            <td className={table.num}>
+            <td className={cx(table.num, styles.budgetCell)} data-label={labelled ? "Budgeted" : undefined}>
                 <Money value={totals.budgeted} />
             </td>
-            <td className={table.num}>
+            <td className={cx(table.num, styles.actualCell)} data-label={labelled ? "Actual" : undefined}>
                 <Money value={totals.actual} />
             </td>
-            <td className={cx(table.num, warnWhenNegative && totals.delta < 0 && table.warn)}>
+            <td
+                className={cx(table.num, styles.remainingCell, warnWhenNegative && totals.delta < 0 && table.warn)}
+                data-label={labelled ? "Remaining" : undefined}
+            >
                 <Money value={totals.delta} />
             </td>
         </>

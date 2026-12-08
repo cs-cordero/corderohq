@@ -33,3 +33,24 @@
 .add {
     align-self: flex-start;
 }
+
+/* On a phone the name takes its own line. The type, the amount, and the remove button share the next line. */
+@media (max-width: 760px) {
+    .row {
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--soft);
+    }
+
+    .name {
+        flex: 1 1 100%;
+    }
+
+    .kind {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .amount {
+        width: 130px;
+    }
+}

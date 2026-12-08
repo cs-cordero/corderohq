@@ -25,3 +25,14 @@
     gap: 8px;
     padding-top: 6px;
 }
+
+/* On a phone each action button fills the width. */
+@media (max-width: 760px) {
+    .empty {
+        padding-top: 28px;
+    }
+
+    .actions > * {
+        flex: 1 1 100%;
+    }
+}

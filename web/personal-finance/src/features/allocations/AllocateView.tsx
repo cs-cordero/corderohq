@@ -102,7 +102,7 @@ export default function AllocateView({
             />
 
             <section aria-label="Budget by category" className={table.scroll}>
-                <table className={cx(table.table, styles.table)}>
+                <table className={cx(table.table, table.stack, styles.table)}>
                     <colgroup>
                         <col />
                         <col className={styles.numColumn} />
@@ -133,8 +133,8 @@ export default function AllocateView({
                         const groupTotal = totals(groupRows, drafts);
                         return (
                             <tbody key={group?.groupId ?? "ungrouped"}>
-                                <tr className={table.group}>
-                                    <th scope="rowgroup" colSpan={2}>
+                                <tr className={cx(table.group, styles.groupRow)}>
+                                    <th scope="rowgroup" colSpan={2} className={styles.nameCell}>
                                         {group?.name ?? "Ungrouped"}
                                     </th>
                                     <TotalCells now={groupTotal.now} next={groupTotal.next} />
@@ -162,8 +162,8 @@ export default function AllocateView({
                         );
                     })}
                     <tbody>
-                        <tr className={table.total}>
-                            <th scope="row" colSpan={2}>
+                        <tr className={cx(table.total, styles.totalRow)}>
+                            <th scope="row" colSpan={2} className={styles.nameCell}>
                                 Total
                             </th>
                             <TotalCells now={total.now} next={total.next} />
@@ -179,13 +179,13 @@ export default function AllocateView({
 function TotalCells({ now, next }: { now: number; next: number }) {
     return (
         <>
-            <td className={table.num}>
+            <td className={cx(table.num, styles.nowTotal)}>
                 <Money value={now} />
             </td>
-            <td className={cx(table.num, next !== now && styles.newTotal)}>
+            <td className={cx(table.num, styles.nextTotal, next !== now && styles.newTotal)}>
                 <Money value={next} />
             </td>
-            <td />
+            <td className={table.phoneHide} />
         </>
     );
 }
@@ -234,20 +234,23 @@ function CategoryRows({
 
     return (
         <>
-            <tr className={cx(table.row, changed && table.selected, !row.active && table.muted)}>
-                <th scope="row">
+            <tr className={cx(table.row, styles.categoryRow, changed && table.selected, !row.active && table.muted)}>
+                <th scope="row" className={styles.nameCell}>
                     {oldName ?? name}
                     {oldName && <span className={styles.renamed}>(renamed to: {name})</span>}
                     {!oldName && !row.active && <span className={styles.nameNote}> (deactivated)</span>}
                 </th>
-                <td className={cx(table.num, spentBefore === undefined && table.muted)}>
+                <td
+                    className={cx(table.num, styles.spentCell, spentBefore === undefined && table.muted)}
+                    data-label={`Spent in ${formatMonthShort(prevYearMonth(month)).slice(0, 3)}`}
+                >
                     {spentBefore === undefined ? "—" : <Money value={spentBefore} />}
                 </td>
-                <td className={cx(table.num, (changed || current === null) && table.muted)}>
+                <td className={cx(table.num, styles.currentCell, (changed || current === null) && table.muted)}>
                     {marker && <CarryMarker kind={marker} />}
                     {current === null ? "—" : <Money value={current} />}
                 </td>
-                <td className={table.num}>
+                <td className={cx(table.num, styles.inputCell)}>
                     {row.active && (
                         <MoneyInput
                             size="row"
@@ -260,7 +263,7 @@ function CategoryRows({
                         />
                     )}
                 </td>
-                <td>
+                <td className={styles.actionsCell}>
                     {changed ? (
                         <Button size="row" icon="revert" onClick={() => onRevert(categoryId)} disabled={!editable}>
                             Revert

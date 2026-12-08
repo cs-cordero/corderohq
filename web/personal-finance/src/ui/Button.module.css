@@ -79,3 +79,11 @@
     box-shadow: inset 0 0 0 1px currentColor;
     opacity: 0.55;
 }
+
+/* On a phone, each size is 44px high, as in the mobile mockups. */
+@media (max-width: 760px) {
+    .row,
+    .form {
+        height: 44px;
+    }
+}

@@ -136,3 +136,99 @@
 .table .warn {
     color: var(--warn);
 }
+
+/* A table with this class becomes a list of blocks on a phone. Each row is a CSS grid, and the page gives
+   each cell its place in that grid. A cell with `data-label` shows that label before its value, because
+   the column heads do not show. The heads stay for a screen reader. */
+@media (max-width: 760px) {
+    .scroll:has(> .stack) {
+        overflow-x: visible;
+    }
+
+    .table.stack {
+        display: block;
+        min-width: 0;
+    }
+
+    .stack :is(thead, tbody, tr) {
+        display: block;
+    }
+
+    .stack thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .stack tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: baseline;
+        gap: 7px 12px;
+    }
+
+    .table.stack :is(th, td) {
+        display: block;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    .table.stack .num {
+        text-align: right;
+    }
+
+    /* A cell with nothing to show on a phone, such as an empty cell that only keeps a column. An empty cell
+       also does not show. */
+    .table.stack .phoneHide,
+    .table.stack td:empty {
+        display: none;
+    }
+
+    .stack [data-label]::before {
+        content: attr(data-label);
+        margin-right: 4px;
+        font-family: var(--font-label);
+        font-size: var(--label);
+        font-weight: 400;
+        letter-spacing: 0.01em;
+        color: var(--muted);
+    }
+
+    .stack .row {
+        padding: 12px 0 13px;
+        border-bottom: 1px solid var(--soft);
+    }
+
+    /* On a phone the stripes and the indent under a group header go away, as in the mockups. */
+    .stack .row:nth-child(even of .row):not(.selected) {
+        background: transparent;
+    }
+
+    .table.stack tbody > .row > :first-child {
+        padding-left: 0;
+    }
+
+    .stack .group {
+        padding: 22px 0 8px;
+        border-bottom: 1px solid var(--ink);
+    }
+
+    .stack tbody:first-of-type > .group:first-child {
+        padding-top: 0;
+    }
+
+    .stack .total {
+        padding: 14px 0;
+        border-top: 1px solid var(--ink);
+        border-bottom: 1px solid var(--line);
+    }
+
+    .stack .extra {
+        padding: 12px 0;
+        border-bottom: 1px solid var(--soft);
+    }
+}

@@ -417,3 +417,37 @@
     align-items: center;
     gap: 6px;
 }
+
+/* On a phone the balances table still scrolls to the side, but the account column is narrower and its names
+   wrap, as in the mobile mockup. The range control fills the width. */
+@media (max-width: 760px) {
+    .page {
+        gap: 28px;
+    }
+
+    .charts {
+        gap: 32px;
+    }
+
+    .chartSection,
+    .classes {
+        flex-basis: 100%;
+    }
+
+    .stickyHead,
+    .stickyCell,
+    .sectionHead {
+        width: 128px;
+        min-width: 128px;
+        max-width: 128px;
+        padding-left: 0;
+        padding-right: 10px;
+        white-space: normal;
+    }
+
+    .monthHead,
+    .valueCell {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+}
