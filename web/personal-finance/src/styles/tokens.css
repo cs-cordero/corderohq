@@ -45,6 +45,14 @@
     --class-international: #e87ba4;
     --class-real-estate: #8a919c;
 
+    /* The warning colours of the dev banner. They are the same in both themes, so the banner never looks like
+       a part of the app. */
+    --dev-yellow: #fbbf24;
+    --dev-dark: #1a1a2e;
+    --dev-red: #f43f5e;
+    --dev-active: #fde047;
+    --dev-problem: #fda4af;
+
     --font-display: "Mioya", Georgia, serif;
     --font-body: "Instrument Sans Variable", system-ui, sans-serif;
     --font-label: "Fraunces Variable", Georgia, serif;

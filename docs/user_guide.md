@@ -213,8 +213,23 @@ npm run format:check
 
 ### The personal finance app: income, accounts, and uploads
 
+The sidebar has these pages: Summary, Allocations, Income, and Transactions for the budget; Net
+Worth and Accounts for the net worth record; and Household, Audit log, and Admin. Import CSV opens
+from Transactions, and Record month opens from Net Worth. The month of a page is in its address,
+as `?month=YYYY-MM`.
+
 The budget's top line is **left to assign**: the planned net income minus the budget targets. The
-goal is `$0`. The summary page and the Allocations page show it.
+goal is `$0`. The Summary page and the Allocations page show it.
+
+**The save bar.** On Allocations, Income, Accounts, Household, and Record month, a change does not
+save at once. The dark bar at the bottom of the page counts the changes, and "Save" sends them
+together. "Discard" removes them. A page with unsaved changes asks before you leave it.
+
+**A locked month and the admin override.** A past month locks a few days after it ends. A locked
+month shows a banner, and its values cannot change. An admin user sees "Use admin override" in
+that banner. The override lasts until you change the page or the month, and the audit log records
+each budget change that you make with it. To make a user an admin, see **Bootstrap** in
+`docs/personal-finance-architecture.md`.
 
 1. **Set up the income.** On the Income page, add one income source for each payer, such as each
    job, each bank, or a landlord business. Then add a recurring income for each stream of money
@@ -231,14 +246,15 @@ goal is `$0`. The summary page and the Allocations page show it.
 3. **Add extra money.** For a bonus, an RSU vest, a third paycheck, or a DCFSA payout that you want
    to budget, add a one-time income in that month. It can name its income source, and it can have
    deductions. Extra money with no one-time income is not part of the plan.
-4. **Set up the accounts for uploads.** On the Accounts page, each account that takes a CSV upload
+4. **Set up the accounts for imports.** On the Accounts page, each account that takes a CSV import
    needs the cash flow role "Spending" or "Holding". Checking and credit card accounts are "Spending"
    by default. Savings, brokerage, retirement, HSA, and 529 accounts are "Holding" by default. Add
-   the last four digits of each account, so that the upload can find a transfer to it.
-5. **Upload a CSV.** On the Upload page, choose the account of the file first. The review screen
-   suggests a type for each row: Budget, Off-budget, or Skip. Look at the first list ("Look at
-   these first"), change what is wrong, and commit. A row that you uploaded before starts
-   unselected. If the signs of the amounts look wrong, click "Flip all signs".
+   the last four digits of each account, so that the import can find a transfer to it.
+5. **Import a CSV.** On Transactions, click "Import CSV", and choose the account of the file first.
+   The review suggests a type for each row: Budget, Off-budget, or Skip. Each row with a flag is in
+   "For review" until you accept it or remove it. A row that the app saved from an earlier file is
+   in "Already imported", and the import skips it. If the signs of the amounts look wrong, click
+   "Flip all signs". Then commit.
 6. **Mark a transaction as Off-budget** for work travel that your employer pays back, or for a
    payment with money from a savings fund. Add a note with the reason. The summary shows the
    Off-budget total below the Total.
