@@ -34,7 +34,7 @@ cd web/personal-finance && npm run build
 cd ../../infra && npx cdk deploy --all
 ```
 
-The other three frontends need no build step. Their stacks send the source folder directly.
+The other two frontends need no build step. Their stacks send the source folder directly.
 
 The CDK does the rest. It builds the Lambdas, and that includes Ghostscript. It makes the AWS
 resources, sends the web UI, and sets the permissions. The Lambda builds run in Docker, because

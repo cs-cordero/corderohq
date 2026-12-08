@@ -1,4 +1,4 @@
-# <img src="web/shared/favicon.svg" alt="" width="32" height="32" align="center"> corderohq
+# <img src="web/shared/favicon.svg" alt="" width="64" height="64" align="center"> corderohq
 
 Personal tools for the Cordero family.
 
@@ -28,11 +28,6 @@ A finance app for the family. It has two features today: a monthly budget, and a
 
 This app has two stages, `dev` and `prod`. The dev app is at `dev.finance.corderohq.com`.
 
-### Math Quiz — [math.corderohq.com](https://math.corderohq.com)
-
-A practice page for times tables, addition, and subtraction. It needs no sign-in. It keeps the
-high scores in the browser, and it sends nothing to a server.
-
 ### Landing page — [corderohq.com](https://corderohq.com)
 
 One page for the domain itself. `www.corderohq.com` returns a 301 redirect to it.
@@ -55,7 +50,6 @@ The CDK app makes nine stacks:
 | `PlatformStack` | The shared certificate, the Cognito user pool, the landing page, and the HSA distribution |
 | `HsaReceiptArchiverStack` | SES receipt rules, the receipt Lambda, and the data bucket |
 | `HsaWebStack` | The HSA API and the HSA web assets |
-| `MathQuizStack` | The math page, its bucket, and its distribution |
 | `PersonalFinance-{dev,prod}-DynamoDbStack` | The tables for each stage |
 | `PersonalFinance-{dev,prod}-WebStack` | The API, the Lambda, and the frontend for each stage |
 
@@ -67,7 +61,6 @@ lambda/                    Lambda functions (Python 3.13)
 web/                       All frontend source
     hsa/                   HSA Receipt Archiver web UI (HTML/CSS/JS)
     root/                  corderohq.com landing page (HTML/CSS)
-    math/                  Math quiz page (HTML/CSS/JS)
     personal-finance/      Personal Finance frontend (React + Vite + TypeScript)
     shared/                Assets that every frontend uses (the favicon)
 docs/                      Documentation
@@ -106,7 +99,7 @@ cd web/personal-finance && npm run build
 cd ../../infra && npx cdk deploy --all
 ```
 
-The other three frontends need no build step. Their stacks upload the source folder directly.
+The other two frontends need no build step. Their stacks upload the source folder directly.
 
 For a new AWS account, read `docs/user_guide.md` before you deploy. `DnsStack` must be
 authoritative in public DNS first. Until it is, the shared certificate cannot complete its DNS
