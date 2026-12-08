@@ -1,0 +1,174 @@
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+}
+
+/* The text in place of the content while the data loads. */
+.loading {
+    margin: 0;
+    color: var(--muted);
+}
+
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 16px;
+}
+
+.search {
+    flex: 1 1 240px;
+}
+
+.typeFilter {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* The add form. */
+.addForm {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px;
+    border: 1px solid var(--accent);
+    background: var(--nav-bg);
+}
+
+.formTitle {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 400;
+}
+
+/* The fields of the add form and of the edit row. */
+.formBody {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 16px;
+}
+
+.wide {
+    flex: 1 1 220px;
+}
+
+.amount {
+    width: 160px;
+}
+
+.types {
+    flex: 0 1 360px;
+}
+
+.problems {
+    margin: 0;
+    padding-left: 20px;
+    color: var(--warn);
+    font-size: var(--text-small);
+}
+
+.problem {
+    margin: 0;
+    color: var(--warn);
+    font-size: var(--text-small);
+}
+
+.formFooter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.hint {
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.formButtons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+}
+
+/* The line after an edit moved a transaction to a different month. */
+.moved {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--accent);
+    background: var(--tint);
+    font-size: var(--text-small);
+}
+
+.link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.tableSection {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.table {
+    min-width: 980px;
+}
+
+/* A sort button in a column head. It keeps the look of the head text. */
+.sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+}
+
+.note {
+    max-width: 220px;
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+/* The edit row. This selector wins over the cell padding of the shared table styles. */
+.table tr > td.editCell {
+    padding: 12px 12px 20px;
+}
+
+.footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--muted);
+    font-size: var(--text-small);
+}

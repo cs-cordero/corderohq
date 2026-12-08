@@ -10,6 +10,7 @@ from corderohq.budget.treatment import BudgetTreatment, Classification, parse_cl
 from corderohq.common import FieldChange, Keep, Remove, SetTo, parse_optional_str
 
 NOTE_MAX_LENGTH = 200
+DESCRIPTION_MAX_LENGTH = 500
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -155,11 +156,14 @@ def parse_transaction_date(value: Any) -> str:
 
 
 def _parse_description(value: Any) -> str:
-    """Return the description without outer white space. Raise ValueError if it is empty."""
+    """Return the description without outer white space. Raise ValueError if it is empty or too long."""
 
     if not isinstance(value, str) or not value.strip():
         raise ValueError("description must not be empty")
-    return value.strip()
+    description = value.strip()
+    if len(description) > DESCRIPTION_MAX_LENGTH:
+        raise ValueError(f"description must be at most {DESCRIPTION_MAX_LENGTH} characters")
+    return description
 
 
 def _parse_amount(value: Any) -> int:

@@ -365,7 +365,10 @@ explanation is at most 1,000 characters. A reorder of the groups must list each 
 a system group, once. A reorder of the categories of a group must list each category of the group,
 active or not, once, and only known categories. A reorder of the income sources must list each
 income source, active or not, once. A bad list gets a `400` and changes nothing. A deactivation of
-a category or an income source refuses a `confirm` that is not a bool.
+a category or an income source refuses a `confirm` that is not a bool. A transaction's category
+must exist, and a new or changed category must be active; a transaction keeps a stored category
+that was deactivated later. A description is at most 500 characters. The update and delete routes
+check that `yearMonth` is YYYY-MM and `sortId` is a string.
 
 ```
 +--------+------------------------------------------+------------------------------------+
@@ -1704,9 +1707,8 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-**The old pages.** The pages in `pages/` are the pages from before the new design:
-`TransactionsPage`, `UploadPage`, `NetWorthEntryPage`, `AccountsPage`, `AuditLogPage`, and
-`AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
+**The old pages.** The pages in `pages/` are the pages from before the new design: `UploadPage`,
+`NetWorthEntryPage`, `AccountsPage`, `AuditLogPage`, and `AdminToolsPage`. Each one is wrapped in `app/LegacyPage.tsx`, which renders a `.legacy-page` block. The rules of `styles/legacy.css` apply
 only inside that block, so they cannot touch the new shell. An old page keeps its own light colours
 in the dark theme. Until Household and Record month exist, `/household` redirects to `/accounts`,
 and `/net-worth/record` redirects to `/net-worth`.
@@ -1719,6 +1721,12 @@ The income sources and the one-time incomes save at once. A source whose incomes
 changes cannot be deactivated until the user saves or discards them. `income.logic.ts` holds the
 rules. `components/OwnerTiles` and `components/DeductionRows` are the owner tiles and the deduction
 rows of its forms, and `features/shared/ownersText.ts` makes the owners text, such as "Joint".
+
+`features/transactions/` is the Transactions page. The month comes from a select in the filter bar,
+and all the other filters work in the browser. The add form and the edit row share one form, and
+each change saves at once with only the changed fields. A new date can move a row to a different
+month. `components/TypeTiles` and `components/CategorySelect` are the type tiles and the category
+select of its form.
 
 `types.ts` holds the response types. `parsers.ts` checks each response at run time before the
 page uses it, so a new field in a response needs a change in both files.
