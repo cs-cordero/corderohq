@@ -2585,9 +2585,9 @@ def _post_accounts_reorder(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def _reject_future_or_malformed_month(year_month: str, now: datetime) -> dict[str, Any] | None:
-    """Return a 400 response if `year_month` is malformed or in the future, else None."""
+    """Return a 400 response if `year_month` is not a real month as YYYY-MM, or is in the future. Else return None."""
 
-    if not YEAR_MONTH_PATTERN.match(year_month):
+    if not YEAR_MONTH_PATTERN.match(year_month) or not 1 <= int(year_month[5:7]) <= 12:
         return _response(400, "Invalid month format, expected YYYY-MM")
     if year_month > _year_month_of(now):
         return _response(400, "Cannot record a net-worth snapshot for a future month")
@@ -2608,11 +2608,20 @@ def _get_networth_month(year_month: str, now: datetime) -> dict[str, Any]:
     return _json_response(200, json.dumps({"yearMonth": year_month, "rows": rows}, default=_json_default))
 
 
+# The largest value of one class: one trillion dollars, in millionths. DynamoDB cannot store a much larger number.
+NETWORTH_VALUE_MAX = 10**18
+
+
 def _post_networth_month(event: dict[str, Any], year_month: str, now: datetime) -> dict[str, Any]:
     """Merge the balance rows of one month.
 
     The body is `{rows: [{accountId, note?, classes: [{assetClass, value: number | null}, ...]}]}`. See
-    `NetWorthSnapshotTable.upsert_snapshot_record` for the merge rules. An unknown accountId or asset class is rejected.
+    `NetWorthSnapshotTable.upsert_snapshot_record` for the merge rules. The server refuses:
+
+    - an unknown accountId, an account that is in two rows, and a class that is in one row two times;
+    - a value for a class that the account does not hold, did not hold before, and has no value for in this month;
+    - a new value for an inactive account in a month after its last month;
+    - a value below 0 or above NETWORTH_VALUE_MAX, and a note longer than 1000 characters.
     """
 
     err = _reject_future_or_malformed_month(year_month, now)
@@ -2627,21 +2636,46 @@ def _post_networth_month(event: dict[str, Any], year_month: str, now: datetime) 
         return _response(400, "rows array is required")
 
     accounts_by_id = {a["accountId"]: a for a in _ACCOUNT_TABLE.get_all_accounts()}
+    stored_classes: dict[str, set[str]] | None = None
+
+    def stored_for(account_id: str) -> set[str]:
+        """Return the classes with a stored value in this month for one account. The first call reads the month."""
+
+        nonlocal stored_classes
+        if stored_classes is None:
+            stored_classes = {
+                str(r["accountId"]): set(r.get("byAssetClass") or {})
+                for r in _NETWORTH_SNAPSHOT_TABLE.get_snapshot_for_month(year_month)
+            }
+        return stored_classes.get(account_id, set())
+
     unknown: list[str] = []
+    seen_accounts: set[str] = set()
     upsert_rows: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict) or "accountId" not in row or "classes" not in row:
             return _response(400, "each row must have accountId and classes")
         account_id = row["accountId"]
-        if account_id not in accounts_by_id:
+        if not isinstance(account_id, str) or not account_id:
+            return _response(400, "accountId must be a non-empty string")
+        if account_id in seen_accounts:
+            return _response(400, f"account {account_id} is in more than one row")
+        seen_accounts.add(account_id)
+        account = accounts_by_id.get(account_id)
+        if account is None:
             unknown.append(account_id)
             continue
 
         note = row.get("note")
         if note is not None and not isinstance(note, str):
             return _response(400, f"note for account {account_id} must be a string or null")
-        if isinstance(note, str) and len(note) > 1000:
+        if isinstance(note, str) and len(note.strip()) > 1000:
             return _response(400, f"note for account {account_id} must be 1000 characters or fewer")
+
+        # A class can have a value when the account holds it now, held it before, or has a value for it this month.
+        held = set(account.get("assetClasses", [])) | set(account.get("removedAssetClasses") or {})
+        last_month = account.get("deactivatedYearMonth")
+        closed = not account.get("active", True) and isinstance(last_month, str) and year_month > last_month
 
         class_list = row["classes"]
         if not isinstance(class_list, list):
@@ -2655,14 +2689,21 @@ def _post_networth_month(event: dict[str, Any], year_month: str, now: datetime) 
                 validate_asset_class(asset_class)
             except ValueError as e:
                 return _response(400, str(e))
+            if asset_class in classes:
+                return _response(400, f"class {asset_class} is in the row of account {account_id} more than once")
             value = entry["value"]
             if value is None:
                 classes[asset_class] = None  # clear this class
                 continue
             if isinstance(value, bool) or not isinstance(value, int):
                 return _response(400, f"value for {account_id}/{asset_class} must be an integer or null")
-            if value < 0:
-                return _response(400, f"value for {account_id}/{asset_class} must be >= 0")
+            if not 0 <= value <= NETWORTH_VALUE_MAX:
+                return _response(400, f"value for {account_id}/{asset_class} must be from 0 to {NETWORTH_VALUE_MAX}")
+            if asset_class not in held and asset_class not in stored_for(account_id):
+                return _response(400, f"account {account_id} does not hold the class {asset_class}")
+            # A value that this month stores already stays editable, so an old record can still change.
+            if closed and asset_class not in stored_for(account_id):
+                return _response(400, f"account {account_id} is inactive after {last_month}")
             classes[asset_class] = value
 
         upsert_row: dict[str, Any] = {"accountId": account_id, "classes": classes}

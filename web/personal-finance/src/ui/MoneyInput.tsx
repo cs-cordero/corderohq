@@ -40,6 +40,8 @@ interface MoneyInputProps extends Omit<
     changed?: boolean;
     /** The value has a problem. The box then has a warn border. */
     invalid?: boolean;
+    /** The gray text of an empty box. With no value, an empty box shows "0.00", or nothing with `allowBlank`. */
+    placeholder?: string;
 }
 
 // The text editing commands of the browser, and the change that each one makes in a money input.
@@ -75,6 +77,7 @@ export default function MoneyInput({
     className,
     id,
     disabled,
+    placeholder,
     onFocus,
     onBlur,
     onPointerDown,
@@ -194,7 +197,7 @@ export default function MoneyInput({
                 spellCheck={false}
                 enterKeyHint="done"
                 disabled={disabled}
-                placeholder={allowBlank ? undefined : "0.00"}
+                placeholder={placeholder ?? (allowBlank ? undefined : "0.00")}
                 value={text}
                 className={cx(typeStyles.num, styles.input)}
                 onChange={(e) => handleChange(e.target.value, e.target.selectionEnd)}

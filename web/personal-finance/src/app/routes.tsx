@@ -6,11 +6,11 @@ import ImportPage from "../features/import/ImportPage";
 import HouseholdPage from "../features/household/HouseholdPage";
 import IncomePage from "../features/income/IncomePage";
 import NetWorthPage from "../features/networth/NetWorthPage";
+import RecordMonthPage from "../features/record/RecordMonthPage";
 import SummaryPage from "../features/summary/SummaryPage";
 import TransactionsPage from "../features/transactions/TransactionsPage";
 import AdminToolsPage from "../pages/AdminToolsPage";
 import AuditLogPage from "../pages/AuditLogPage";
-import NetWorthEntryPage from "../pages/NetWorthEntryPage";
 import AppShell from "./AppShell";
 import CallbackPage from "./CallbackPage";
 import LegacyPage from "./LegacyPage";
@@ -43,15 +43,7 @@ export const ROUTES: RouteObject[] = [
             { path: "transactions", element: <TransactionsPage /> },
             { path: "transactions/import", element: <ImportPage /> },
             { path: "net-worth", element: <NetWorthPage /> },
-            // CP12 makes the new Record month page. Until then the old entry page is here.
-            {
-                path: "net-worth/record",
-                element: (
-                    <LegacyPage>
-                        <NetWorthEntryPage />
-                    </LegacyPage>
-                ),
-            },
+            { path: "net-worth/record", element: <RecordMonthPage /> },
             { path: "accounts", element: <AccountsPage /> },
             { path: "household", element: <HouseholdPage /> },
             {

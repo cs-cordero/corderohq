@@ -2775,6 +2775,86 @@ class TestPostNetWorthMonth:
         result = handler(_make_event("POST", "/api/net-worth/2026-07", body={"rows": []}), None)
         assert result["statusCode"] == 400
 
+    @pytest.mark.parametrize("month", ["2025-13", "2025-00"])
+    def test_a_month_that_does_not_exist_is_rejected(self, month: str) -> None:
+        result = handler(_make_event("POST", f"/api/net-worth/{month}", body={"rows": []}), None)
+        assert result["statusCode"] == 400
+
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            # An accountId that is not a string.
+            [{"accountId": ["a1"], "classes": []}],
+            # The same account in two rows.
+            [
+                {"accountId": "a1", "classes": [{"assetClass": "cash", "value": 1}]},
+                {"accountId": "a1", "classes": [{"assetClass": "cash", "value": 2}]},
+            ],
+            # The same class two times in one row.
+            [{"accountId": "a1", "classes": [{"assetClass": "cash", "value": 1}, {"assetClass": "cash", "value": 2}]}],
+            # A value above the limit.
+            [{"accountId": "a1", "classes": [{"assetClass": "cash", "value": 10**18 + 1}]}],
+            # A note that is too long after the outer spaces go.
+            [{"accountId": "a1", "note": " " + "x" * 1001, "classes": []}],
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._NETWORTH_SNAPSHOT_TABLE")
+    @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
+    def test_bad_rows_are_rejected(self, mock_at: MagicMock, mock_st: MagicMock, rows: list[object]) -> None:
+        mock_at.get_all_accounts.return_value = [_acct("a1", ["cash"])]
+        mock_st.get_snapshot_for_month.return_value = []
+        result = handler(_make_event("POST", "/api/net-worth/2026-06", body={"rows": rows}), None)
+        assert result["statusCode"] == 400
+        mock_st.upsert_snapshot_record.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._NETWORTH_SNAPSHOT_TABLE")
+    @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
+    def test_a_class_needs_to_belong_to_the_account(self, mock_at: MagicMock, mock_st: MagicMock) -> None:
+        mock_at.get_all_accounts.return_value = [
+            {**_acct("a1", ["cash"]), "removedAssetClasses": {"bonds": "2026-03"}},
+            _acct("a2", ["cash"]),
+        ]
+        mock_st.get_snapshot_for_month.return_value = [
+            {"yearMonth": "2026-06", "accountId": "a2", "byAssetClass": {"intl_equity": 5}}
+        ]
+        mock_st.scan.return_value = []
+
+        def post(account_id: str, asset_class: str) -> int:
+            rows = [{"accountId": account_id, "classes": [{"assetClass": asset_class, "value": 7}]}]
+            return handler(_make_event("POST", "/api/net-worth/2026-06", body={"rows": rows}), None)["statusCode"]
+
+        # A class that the account holds now, held before, or has a value for this month is fine.
+        assert post("a1", "cash") == 200
+        assert post("a1", "bonds") == 200
+        assert post("a2", "intl_equity") == 200
+        # Any other class is refused, also "debt" on an asset account.
+        assert post("a1", "us_equity_large_cap") == 400
+        assert post("a1", "debt") == 400
+
+    @patch("corderohq.personal_finance_handler._NETWORTH_SNAPSHOT_TABLE")
+    @patch("corderohq.personal_finance_handler._ACCOUNT_TABLE")
+    def test_an_inactive_account_takes_no_value_after_its_last_month(
+        self, mock_at: MagicMock, mock_st: MagicMock
+    ) -> None:
+        closed = {**_acct("a1", ["cash"]), "active": False, "deactivatedYearMonth": "2026-04"}
+        mock_at.get_all_accounts.return_value = [closed]
+        mock_st.get_snapshot_for_month.return_value = []
+        mock_st.scan.return_value = []
+        rows = [{"accountId": "a1", "classes": [{"assetClass": "cash", "value": 7}]}]
+        after = handler(_make_event("POST", "/api/net-worth/2026-05", body={"rows": rows}), None)
+        assert after["statusCode"] == 400
+        within = handler(_make_event("POST", "/api/net-worth/2026-04", body={"rows": rows}), None)
+        assert within["statusCode"] == 200
+        # A clear is still fine after the last month.
+        clear = [{"accountId": "a1", "classes": [{"assetClass": "cash", "value": None}]}]
+        assert handler(_make_event("POST", "/api/net-worth/2026-05", body={"rows": clear}), None)["statusCode"] == 200
+        # An old record after the last month stays editable.
+        mock_st.get_snapshot_for_month.return_value = [
+            {"yearMonth": "2026-05", "accountId": "a1", "byAssetClass": {"cash": 3}}
+        ]
+        stored = handler(_make_event("POST", "/api/net-worth/2026-05", body={"rows": rows}), None)
+        assert stored["statusCode"] == 200
+
 
 class TestGetNetWorthHistory:
     @patch("corderohq.personal_finance_handler._NETWORTH_SNAPSHOT_TABLE")
