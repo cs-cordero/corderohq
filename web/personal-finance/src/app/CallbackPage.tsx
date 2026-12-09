@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useAdmin } from "../admin";
-import { handleCallback, redirectToLogin } from "../auth";
+import { handleCallback, SIGN_IN_PATH } from "../auth";
 import EmptyState from "../ui/EmptyState";
 import { CLIENT_ID_LOOKUP } from "./clientIdLookup";
 import styles from "./Standalone.module.css";
 
 /**
- * The page that Cognito sends the user back to after the sign-in. A good code goes to the app. With no code,
- * the page starts the sign-in again. A failed token exchange shows the error.
+ * The page that the Cognito hosted page sends the user back to after the sign-in. A good code goes to the app.
+ * With no code, the page goes to the sign-in page. A failed token exchange shows the error.
  */
 export default function CallbackPage() {
     const navigate = useNavigate();
@@ -22,7 +22,7 @@ export default function CallbackPage() {
                 refreshAdminUser();
                 void navigate("/", { replace: true });
             } else if (result.kind === "no-code") {
-                redirectToLogin();
+                void navigate(SIGN_IN_PATH, { replace: true });
             } else {
                 setError(result.reason);
             }

@@ -39,11 +39,11 @@ transaction change — see **Audit scope**.
 web/personal-finance/    React + TypeScript frontend (Vite)
     src/
         features/    The pages, one folder for each page
-        app/         The shell, the routes, the sign-in callback, and the theme
+        app/         The shell, the routes, the sign-in page, the sign-in callback, and the theme
         ui/          The UI kit: components with no domain knowledge
         components/  Shared components that know the domain
         api.ts       Typed API client
-        auth.ts      Cognito PKCE auth + token refresh
+        auth.ts      Cognito sign-in (USER_PASSWORD_AUTH + hosted-page fallback) + token refresh
         ...
 lambda/src/corderohq/
     personal_finance_handler.py  Lambda entrypoint + HTTP routing
@@ -95,7 +95,9 @@ recovery. The removal policy is `RETAIN` in prod, and `DESTROY` in dev.
 
 ### PersonalFinanceWebStack
 
-The app layer. It makes a Cognito app client that uses PKCE and has no client secret. It also
+The app layer. It makes a Cognito app client with no client secret. The client permits
+`USER_PASSWORD_AUTH` for the sign-in page of the app, and the authorization-code flow with PKCE for
+the hosted page. It also
 makes a Lambda handler in Python 3.13, which can read and write DynamoDB and can call SSM
 `GetParameter`. It then makes an API Gateway HTTP API with a Cognito JWT authorizer, and a
 CloudFront distribution. That distribution serves both the React frontend and the API.
@@ -107,8 +109,10 @@ The CloudFront distribution has three behaviors:
   `Authorization` Bearer token reaches the Lambda. The cache is off.
 - **`/oauth2/*`** → the Cognito hosted-UI domain origin. The cache is off.
 
-`/oauth2/*` goes through CloudFront on purpose. Cognito then shares an origin with the app, so a
-request for a new token can use the cookies and headers of that origin. No CORS is necessary.
+`/oauth2/*` goes through CloudFront on purpose. Cognito then shares an origin with the app, so the
+code exchange after the hosted page can use the cookies and headers of that origin. No CORS is
+necessary. The sign-in page and the token refresh call the Cognito API directly
+(`cognito-idp.{region}.amazonaws.com`), and that API permits CORS.
 
 ### How They Connect
 
@@ -349,10 +353,22 @@ Browser --> CloudFront --> S3 (React app)
                 +--> /oauth2/* --> Cognito hosted UI (same-origin)
 ```
 
-The frontend signs the user in with the Cognito hosted UI. It uses the authorization-code flow with
-PKCE. After the callback, the app keeps the tokens. It then sends the access token on each API call,
-as `Authorization: Bearer ...`. On a 401 it gets a new token, and it permits only one such request
-at a time.
+The frontend signs the user in on its own page, `/login`. The page sends the email and the password
+to the Cognito API with `InitiateAuth` (`USER_PASSWORD_AUTH`). Cognito answers with the
+`SOFTWARE_TOKEN_MFA` challenge, and the page sends the TOTP code with `RespondToAuthChallenge`.
+Cognito then returns the tokens.
+
+Three rare steps have no screen in the app: the first sign-in with a temporary password
+(`NEW_PASSWORD_REQUIRED`), the TOTP setup (`MFA_SETUP`), and a password reset
+(`PasswordResetRequiredException`). For these, the app sends the user to the Cognito hosted page. It
+uses the authorization-code flow with PKCE, and `/callback` exchanges the code for the tokens. The
+user types the email and the password again there.
+
+The app keeps the tokens in `sessionStorage`. It sends the access token on each API call, as
+`Authorization: Bearer ...`. Near the expiry it gets new tokens with `REFRESH_TOKEN_AUTH`, and it
+permits only one such request at a time. Without a session, each page of the shell goes to `/login`,
+and the sign-in comes back to that page. The sign-out revokes the refresh token, and then goes
+through the Cognito logout page, which clears the session of the hosted page.
 
 ## API Routes (Lambda)
 
@@ -1717,15 +1733,18 @@ The routes:
 | `/net-worth/record` | Record month |
 | `/accounts` | Accounts |
 | `/household` | Household |
-| `/audit-log`, `/admin`, `/callback` | Audit log, Admin tools, the sign-in callback |
+| `/audit-log`, `/admin` | Audit log, Admin tools |
+| `/login`, `/callback` | The sign-in page, the callback of the Cognito hosted page |
 
 The old paths `/budget`, `/categories`, and `/upload` redirect to the new paths. Summary,
 Allocations, Income, Transactions, and Record month read the month from `?month=YYYY-MM`
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-Each page is in `features/`. `app/CallbackPage.tsx` handles the sign-in. It and
-`app/ConfigError.tsx`, the screen when `config.json` does not load, are outside the app shell. In
+Each page is in `features/`. `app/SignInPage.tsx` is the sign-in page, and `app/CallbackPage.tsx`
+finishes a sign-in on the hosted page. They and `app/ConfigError.tsx`, the screen when
+`config.json` does not load, are outside the app shell. `app/RequireAuth.tsx` sends a user with no
+session from the shell to the sign-in page. In
 dev mode, `components/DevBanner` and `components/DevSimulationInfoModal` control and explain the
 simulated date.
 
@@ -1784,11 +1803,13 @@ The commit bar is the `SaveBar` with its own texts.
 `types.ts` holds the response types. `parsers.ts` checks each response at run time before the
 page uses it, so a new field in a response needs a change in both files.
 
-The shared parts are `auth.ts`, which holds the PKCE flow and permits one token request at a time,
+The shared parts are `auth.ts`, which holds the sign-in, the hosted-page fallback, and the refresh,
+and permits one refresh at a time,
 and `api.ts`, which holds the typed wrappers.
 
 The CDK stack sends the build output to S3 with a `BucketDeployment`. That step also writes a
-`config.json` beside it, which holds the Cognito domain, the client ID, and the stage. One bundle
+`config.json` beside it, which holds the Cognito domain, the Cognito region, the client ID, and the
+stage. One bundle
 therefore works in every stage. The stage value is what lets the frontend build the
 `budget-admin-{stage}` group name it expects.
 
@@ -1887,10 +1908,14 @@ The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`
   request has one shape. The hard delete keeps the `DELETE` verb on purpose. It destroys data and
   only an admin can do it, so it deserves the verb that shows danger, although that breaks the rule
   used everywhere else.
-- **OAuth through CloudFront** — The Cognito hosted UI comes from the app's own origin, so a
-  request for a new token is same-origin and needs no CORS.
-- **The PKCE flow** — No client secret in the browser. On a 401 the app gets a new token, and it
-  permits only one such request at a time.
+- **The sign-in page in the app** — The daily sign-in (the password, then the TOTP code) uses the
+  Cognito API with `USER_PASSWORD_AUTH`. The password goes to Cognito over HTTPS, as it does on the
+  hosted page. SRP was the other choice. It keeps the password off the network, but it needs the
+  Amplify package, and the gain is small for this app.
+- **The hosted page for the rare steps** — A new password, the TOTP setup, and a password reset
+  happen rarely, so the app sends the user to the Cognito hosted page for them. The hosted page
+  uses the authorization-code flow with PKCE, with no client secret in the browser. Its
+  `/oauth2/*` path comes from the app's own origin, so the code exchange needs no CORS.
 - **An LLM finds the columns** — It reads a CSV from any bank, and the app needs no parser for each
   one.
 - **An explanation for each budget change** — Every change writes an audit entry with a reason that

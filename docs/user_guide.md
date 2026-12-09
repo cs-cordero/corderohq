@@ -113,7 +113,21 @@ npx cdk deploy HsaWebStack --exclusively
             Name=given_name,Value=<your first name>
     ```
     You get a temporary password by email. At the first sign-in, you set a new password and you
-    set up MFA with TOTP.
+    set up MFA with TOTP. The sign-in page of the app does not show these two steps. After the
+    password, the app sends you to the Cognito hosted page for them. Type the email and the
+    temporary password again there.
+
+    To reset a forgotten password, use the AWS Console: Cognito > User pools > `corderohq-users` >
+    Users > the user > Reset password. Cognito sends the user a code by email. At the next sign-in,
+    the app sends the user to the hosted page, which asks for the code and a new password. Or set a
+    new temporary password with the CLI:
+    ```bash
+    aws cognito-idp admin-set-user-password \
+        --user-pool-id <pool-id> \
+        --username you@example.com \
+        --password <temporary password> \
+        --no-permanent
+    ```
 
     The personal finance app shows `given_name` in the sidebar as the name of the user. With no
     `given_name`, it shows the email. To give a name to a user that exists, run:

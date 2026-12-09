@@ -1,5 +1,6 @@
 {
     "cognitoDomain": "https://auth.corderohq.com",
+    "cognitoRegion": "us-east-1",
     "clientId": "6eadc6punc61mj3j5m8ibk8gl2",
     "stage": "dev",
     "apiOrigin": "https://ybhm45maw0.execute-api.us-east-1.amazonaws.com"

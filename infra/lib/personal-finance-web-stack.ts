@@ -43,7 +43,7 @@ interface PersonalFinanceWebStackProps extends cdk.StackProps {
  * Personal finance web app — React frontend served via CloudFront, API via API Gateway.
  *
  * AWS resources:
- * - Cognito User Pool Client: personal-finance-web-app-{stage} (authorization code grant, PKCE)
+ * - Cognito User Pool Client: personal-finance-web-app-{stage} (USER_PASSWORD_AUTH for the app sign-in page; authorization code grant, PKCE for the hosted page)
  * - Cognito User Pool Group: budget-admin-{stage} (admin override authorization for budget feature)
  * - CloudWatch log group: /aws/lambda/personal-finance-handler-{stage}
  * - Lambda function: personal-finance-handler-{stage} (Python 3.13)
@@ -121,6 +121,9 @@ export class PersonalFinanceWebStack extends cdk.Stack {
             idTokenValidity: cdk.Duration.minutes(15),
             accessTokenValidity: cdk.Duration.minutes(15),
             refreshTokenValidity: cdk.Duration.days(1),
+            // The sign-in page of the app sends the password with USER_PASSWORD_AUTH. SRP stays on for the
+            // Cognito hosted page, which handles the first sign-in, the TOTP setup, and a password reset.
+            authFlows: { userPassword: true, userSrp: true },
             oAuth: {
                 flows: { authorizationCodeGrant: true },
                 callbackUrls,
@@ -459,6 +462,7 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                 s3deploy.Source.asset("../web/personal-finance/dist"),
                 s3deploy.Source.jsonData("config.json", {
                     cognitoDomain: "https://auth.corderohq.com",
+                    cognitoRegion: this.region,
                     clientId: userPoolClient.userPoolClientId,
                     stage,
                 }),

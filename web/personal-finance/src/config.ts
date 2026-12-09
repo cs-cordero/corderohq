@@ -1,5 +1,7 @@
 interface AppConfig {
     readonly cognitoDomain: string;
+    /** The AWS region of the user pool. The sign-in page calls the Cognito API in this region. */
+    readonly cognitoRegion: string;
     readonly clientId: string;
     readonly stage: string;
     readonly appUrl: string;
@@ -35,6 +37,7 @@ export async function loadConfig(): Promise<AppConfig> {
 
     _config = Object.freeze({
         cognitoDomain: requireString(json, "cognitoDomain"),
+        cognitoRegion: requireString(json, "cognitoRegion"),
         clientId: requireString(json, "clientId"),
         stage: requireString(json, "stage"),
         appUrl: window.location.origin,

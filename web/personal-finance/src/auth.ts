@@ -1,5 +1,15 @@
 import { getConfig } from "./config";
 
+// The keys in sessionStorage. The tokens last only as long as the browser tab.
+const _ACCESS_TOKEN = "access_token";
+const _ID_TOKEN = "id_token";
+const _REFRESH_TOKEN = "refresh_token";
+const _EXPIRES_AT = "token_expires_at";
+const _PKCE_VERIFIER = "pkce_code_verifier";
+
+// The path of the sign-in page in the app.
+export const SIGN_IN_PATH = "/login";
+
 function generateCodeVerifier(): string {
     const array = new Uint8Array(32);
     crypto.getRandomValues(array);
@@ -19,11 +29,15 @@ async function generateCodeChallenge(verifier: string): Promise<string> {
         .replace(/=+$/, "");
 }
 
-export function redirectToLogin(): void {
+/**
+ * Send the user to the Cognito hosted page. The app uses it only for the steps that the sign-in page does not
+ * show: the first sign-in with a temporary password, the TOTP setup, and a password reset.
+ */
+export function redirectToHostedSignIn(): void {
     const verifier = generateCodeVerifier();
-    sessionStorage.setItem("pkce_code_verifier", verifier);
+    sessionStorage.setItem(_PKCE_VERIFIER, verifier);
 
-    generateCodeChallenge(verifier).then((challenge) => {
+    void generateCodeChallenge(verifier).then((challenge) => {
         const params = new URLSearchParams({
             response_type: "code",
             client_id: getConfig().clientId,
@@ -35,6 +49,23 @@ export function redirectToLogin(): void {
         });
         window.location.href = `${getConfig().cognitoDomain}/oauth2/authorize?${params}`;
     });
+}
+
+/**
+ * Return a path in this app that is safe to go to after the sign-in. Any other value becomes "/", so that a
+ * link cannot send the user to another site.
+ */
+export function safeNextPath(next: string | null): string {
+    if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/";
+    if (next === SIGN_IN_PATH || next.startsWith(`${SIGN_IN_PATH}?`)) return "/";
+    return next;
+}
+
+/** Send the user to the sign-in page. After the sign-in, the app opens the current page again. */
+export function redirectToSignIn(): void {
+    const here = window.location.pathname + window.location.search;
+    const params = new URLSearchParams({ next: safeNextPath(here) });
+    window.location.assign(`${SIGN_IN_PATH}?${params}`);
 }
 
 export type CallbackResult = { kind: "success" } | { kind: "no-code" } | { kind: "error"; reason: string };
@@ -57,11 +88,11 @@ export function handleCallback(): Promise<CallbackResult> {
         }
 
         const code = params.get("code");
-        const verifier = sessionStorage.getItem("pkce_code_verifier");
+        const verifier = sessionStorage.getItem(_PKCE_VERIFIER);
 
         if (!code || !verifier) return { kind: "no-code" };
 
-        sessionStorage.removeItem("pkce_code_verifier");
+        sessionStorage.removeItem(_PKCE_VERIFIER);
 
         const response = await fetch("/oauth2/token", {
             method: "POST",
@@ -80,22 +111,156 @@ export function handleCallback(): Promise<CallbackResult> {
             return { kind: "error", reason: `Token exchange failed: ${response.status} ${body}`.trim() };
         }
 
-        const tokens = await response.json();
-        storeTokens(tokens);
+        const tokens = (await response.json()) as {
+            access_token: string;
+            id_token: string;
+            refresh_token?: string;
+            expires_in: number;
+        };
+        storeTokens({
+            accessToken: tokens.access_token,
+            idToken: tokens.id_token,
+            refreshToken: tokens.refresh_token,
+            expiresIn: tokens.expires_in,
+        });
         return { kind: "success" };
     })();
 
     return _callbackPromise;
 }
 
-function storeTokens(tokens: { access_token: string; id_token: string; refresh_token?: string; expires_in: number }) {
-    sessionStorage.setItem("access_token", tokens.access_token);
-    sessionStorage.setItem("id_token", tokens.id_token);
-    if (tokens.refresh_token) {
-        sessionStorage.setItem("refresh_token", tokens.refresh_token);
+interface Tokens {
+    accessToken: string;
+    idToken: string;
+    /** A refresh does not return a new refresh token. The stored one then stays. */
+    refreshToken?: string;
+    /** The life of the access token, in seconds. */
+    expiresIn: number;
+}
+
+function storeTokens(tokens: Tokens): void {
+    sessionStorage.setItem(_ACCESS_TOKEN, tokens.accessToken);
+    sessionStorage.setItem(_ID_TOKEN, tokens.idToken);
+    if (tokens.refreshToken) {
+        sessionStorage.setItem(_REFRESH_TOKEN, tokens.refreshToken);
     }
-    const expiresAt = Date.now() + tokens.expires_in * 1000;
-    sessionStorage.setItem("token_expires_at", expiresAt.toString());
+    const expiresAt = Date.now() + tokens.expiresIn * 1000;
+    sessionStorage.setItem(_EXPIRES_AT, expiresAt.toString());
+}
+
+function clearTokens(): void {
+    for (const key of [_ACCESS_TOKEN, _ID_TOKEN, _REFRESH_TOKEN, _EXPIRES_AT]) sessionStorage.removeItem(key);
+}
+
+/** An error that the Cognito API returned. `type` is the short name, such as "NotAuthorizedException". */
+export class CognitoError extends Error {
+    readonly type: string;
+
+    constructor(type: string, message: string) {
+        super(message);
+        this.name = "CognitoError";
+        this.type = type;
+    }
+}
+
+interface AuthenticationResult {
+    AccessToken: string;
+    IdToken: string;
+    RefreshToken?: string;
+    ExpiresIn: number;
+}
+
+interface AuthResponse {
+    AuthenticationResult?: AuthenticationResult;
+    ChallengeName?: string;
+    ChallengeParameters?: Record<string, string>;
+    Session?: string;
+}
+
+// Call one operation of the Cognito user pool API. These operations need no AWS signature: the app client ID
+// identifies the caller. A failure throws a CognitoError.
+async function callCognito<T>(operation: string, body: Record<string, unknown>): Promise<T> {
+    const response = await fetch(`https://cognito-idp.${getConfig().cognitoRegion}.amazonaws.com/`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/x-amz-json-1.1",
+            "X-Amz-Target": `AWSCognitoIdentityProviderService.${operation}`,
+        },
+        body: JSON.stringify(body),
+    });
+    const payload: unknown = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const fields = isPlainObject(payload) ? payload : {};
+        // The type can have a prefix, such as "com.amazonaws...#NotAuthorizedException".
+        const rawType = typeof fields.__type === "string" ? fields.__type : "UnknownError";
+        const message = typeof fields.message === "string" ? fields.message : `HTTP ${response.status}`;
+        throw new CognitoError(rawType.split("#").pop() ?? rawType, message);
+    }
+    return payload as T;
+}
+
+function tokensOf(result: AuthenticationResult): Tokens {
+    return {
+        accessToken: result.AccessToken,
+        idToken: result.IdToken,
+        refreshToken: result.RefreshToken,
+        expiresIn: result.ExpiresIn,
+    };
+}
+
+/** The state between the password step and the code step. Cognito gives the session a short life. */
+export interface CodeChallenge {
+    session: string;
+    /** The Cognito user name. With an email alias, it is not the email. */
+    username: string;
+}
+
+/**
+ * The result of a step. "done": the tokens are stored. "code": the user must type the TOTP code. "hosted": the
+ * user must finish on the Cognito hosted page, because the sign-in page does not show that step.
+ */
+export type SignInStep = { kind: "done" } | { kind: "code"; challenge: CodeChallenge } | { kind: "hosted" };
+
+// The Cognito errors that only the hosted page can resolve: a password reset, and an account that is not confirmed.
+const _HOSTED_ERRORS = new Set(["PasswordResetRequiredException", "UserNotConfirmedException"]);
+
+function stepOf(response: AuthResponse, username: string): SignInStep {
+    if (response.AuthenticationResult) {
+        storeTokens(tokensOf(response.AuthenticationResult));
+        return { kind: "done" };
+    }
+    if (response.ChallengeName === "SOFTWARE_TOKEN_MFA" && response.Session) {
+        const cognitoName = response.ChallengeParameters?.USER_ID_FOR_SRP || username;
+        return { kind: "code", challenge: { session: response.Session, username: cognitoName } };
+    }
+    // NEW_PASSWORD_REQUIRED, MFA_SETUP, and each other challenge.
+    return { kind: "hosted" };
+}
+
+/** Send the email and the password. A wrong password throws a CognitoError. */
+export async function signInWithPassword(email: string, password: string): Promise<SignInStep> {
+    try {
+        const response = await callCognito<AuthResponse>("InitiateAuth", {
+            AuthFlow: "USER_PASSWORD_AUTH",
+            ClientId: getConfig().clientId,
+            AuthParameters: { USERNAME: email, PASSWORD: password },
+        });
+        return stepOf(response, email);
+    } catch (error) {
+        if (error instanceof CognitoError && _HOSTED_ERRORS.has(error.type)) return { kind: "hosted" };
+        throw error;
+    }
+}
+
+/** Send the TOTP code. A wrong code or an expired session throws a CognitoError. */
+export async function confirmSignInCode(challenge: CodeChallenge, code: string): Promise<SignInStep> {
+    const response = await callCognito<AuthResponse>("RespondToAuthChallenge", {
+        ChallengeName: "SOFTWARE_TOKEN_MFA",
+        ClientId: getConfig().clientId,
+        Session: challenge.session,
+        ChallengeResponses: { USERNAME: challenge.username, SOFTWARE_TOKEN_MFA_CODE: code },
+    });
+    return stepOf(response, challenge.username);
 }
 
 // Deduplicates concurrent refresh attempts — multiple parallel API calls that
@@ -103,27 +268,21 @@ function storeTokens(tokens: { access_token: string; id_token: string; refresh_t
 // instead of racing against each other.
 let _refreshPromise: Promise<boolean> | null = null;
 
+// Get new tokens with the refresh token. This works for the tokens of the sign-in page and of the hosted page.
 async function refreshAccessToken(): Promise<boolean> {
     if (_refreshPromise) return _refreshPromise;
 
     _refreshPromise = (async () => {
-        const refreshToken = sessionStorage.getItem("refresh_token");
+        const refreshToken = sessionStorage.getItem(_REFRESH_TOKEN);
         if (!refreshToken) return false;
 
-        const response = await fetch("/oauth2/token", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({
-                grant_type: "refresh_token",
-                client_id: getConfig().clientId,
-                refresh_token: refreshToken,
-            }),
+        const response = await callCognito<AuthResponse>("InitiateAuth", {
+            AuthFlow: "REFRESH_TOKEN_AUTH",
+            ClientId: getConfig().clientId,
+            AuthParameters: { REFRESH_TOKEN: refreshToken },
         });
-
-        if (!response.ok) return false;
-
-        const tokens = await response.json();
-        storeTokens(tokens);
+        if (!response.AuthenticationResult) return false;
+        storeTokens(tokensOf(response.AuthenticationResult));
         return true;
     })();
 
@@ -135,8 +294,8 @@ async function refreshAccessToken(): Promise<boolean> {
 }
 
 export async function getAccessToken(): Promise<string> {
-    const expiresAt = parseInt(sessionStorage.getItem("token_expires_at") ?? "0", 10);
-    const token = sessionStorage.getItem("access_token");
+    const expiresAt = parseInt(sessionStorage.getItem(_EXPIRES_AT) ?? "0", 10);
+    const token = sessionStorage.getItem(_ACCESS_TOKEN);
 
     if (token && Date.now() < expiresAt - 60_000) {
         return token;
@@ -145,23 +304,43 @@ export async function getAccessToken(): Promise<string> {
     try {
         const refreshed = await refreshAccessToken();
         if (refreshed) {
-            return sessionStorage.getItem("access_token")!;
+            return sessionStorage.getItem(_ACCESS_TOKEN)!;
         }
     } catch {
-        // Refresh failed — fall through to login redirect
+        // The refresh failed. The user signs in again.
     }
 
-    redirectToLogin();
+    // Clear the tokens that do not work. Without this, the sign-in page finds a session and comes back here.
+    clearTokens();
+    redirectToSignIn();
     return new Promise(() => {}); // never resolves — page navigates away
 }
 
-export function isAuthenticated(): boolean {
-    const expiresAt = parseInt(sessionStorage.getItem("token_expires_at") ?? "0", 10);
-    return !!sessionStorage.getItem("access_token") && Date.now() < expiresAt;
+/**
+ * True if the tab has a session: an access token that is still good, or a refresh token. The refresh token can
+ * be expired. The first API call then finds that and sends the user to the sign-in page.
+ */
+export function hasSession(): boolean {
+    const expiresAt = parseInt(sessionStorage.getItem(_EXPIRES_AT) ?? "0", 10);
+    const goodAccess = !!sessionStorage.getItem(_ACCESS_TOKEN) && Date.now() < expiresAt;
+    return goodAccess || !!sessionStorage.getItem(_REFRESH_TOKEN);
 }
 
-export function signOut(): void {
+/**
+ * Sign out. Revoke the refresh token, so that nobody can use it again, and clear the tokens. Then go through the
+ * Cognito logout page. That page clears the session of the hosted page, if the user used it, and comes back to the
+ * app, which shows the sign-in page.
+ */
+export async function signOut(): Promise<void> {
+    const refreshToken = sessionStorage.getItem(_REFRESH_TOKEN);
     sessionStorage.clear();
+    if (refreshToken) {
+        try {
+            await callCognito("RevokeToken", { Token: refreshToken, ClientId: getConfig().clientId });
+        } catch {
+            // The token expires on its own. The sign-out continues.
+        }
+    }
     const params = new URLSearchParams({
         client_id: getConfig().clientId,
         logout_uri: getConfig().appUrl + getConfig().logoutPath,
@@ -201,7 +380,7 @@ function decodeJwtPayload(token: string): unknown {
  * signed in or the token holds none of the claims.
  */
 export function getCurrentUserName(): string | null {
-    const token = sessionStorage.getItem("id_token");
+    const token = sessionStorage.getItem(_ID_TOKEN);
     if (!token) return null;
     const payload = decodeJwtPayload(token);
     if (!isPlainObject(payload)) return null;
@@ -219,7 +398,7 @@ export function getCurrentUserName(): string | null {
  * handled. Returns `[]` if not signed in or the claim is absent.
  */
 export function getCurrentUserGroups(): string[] {
-    const token = sessionStorage.getItem("access_token");
+    const token = sessionStorage.getItem(_ACCESS_TOKEN);
     if (!token) return [];
     const payload = decodeJwtPayload(token);
     if (!isPlainObject(payload)) return [];

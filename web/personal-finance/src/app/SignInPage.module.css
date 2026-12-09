@@ -1,0 +1,193 @@
+/* The sign-in page. It is outside the app shell: one column in the middle of the screen. */
+.page {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+    box-sizing: border-box;
+    padding: 0 16px;
+    background: var(--bg);
+    color: var(--ink);
+}
+
+.main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    padding: 48px 0;
+}
+
+.column {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+    width: 100%;
+    max-width: 360px;
+}
+
+.brandRow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.brandMark {
+    display: block;
+    width: 40px;
+    height: 40px;
+}
+
+/* The brand of the sidebar at 1.5 times its size. */
+.brand {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 33px;
+    letter-spacing: -0.01em;
+    line-height: 1;
+    text-box: trim-both cap alphabetic;
+}
+
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 30px;
+    font-weight: 400;
+    line-height: 1.15;
+}
+
+.text {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.5;
+}
+
+.email {
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}
+
+.alert {
+    padding: 10px 12px;
+    border: 1px solid var(--warn);
+    background: var(--warn-bg);
+    color: var(--warn);
+    font-size: var(--text-small);
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* 16px text, so that a phone does not zoom in when the field gets the focus. */
+.input {
+    height: 48px;
+    box-sizing: border-box;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+    font-size: 16px;
+}
+
+.input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.inputError {
+    border-color: var(--warn);
+}
+
+/* The code field: large digits with wide spaces, in the middle of the field. */
+.code {
+    height: 60px;
+    font-size: 26px;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: 0.5em;
+    text-indent: 0.5em;
+    text-align: center;
+}
+
+.code::placeholder {
+    color: var(--placeholder);
+}
+
+.submit {
+    height: 48px;
+    border: 0;
+    background: var(--ink);
+    color: var(--bg);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.submit:focus-visible,
+.textButton:focus-visible,
+.themeButton:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.submit:disabled {
+    background: transparent;
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px currentColor;
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* "Back to sign in": a button that looks like a link. */
+.textButton {
+    align-self: flex-start;
+    height: var(--target-primary);
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-small);
+    text-decoration: underline;
+    text-decoration-color: var(--line);
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.footer {
+    display: flex;
+    justify-content: center;
+    padding: 0 0 24px;
+}
+
+.themeButton {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--target-primary);
+    padding: 0 12px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--text-small);
+    cursor: pointer;
+}
+
+.themeDot {
+    width: 10px;
+    height: 10px;
+    border: 1px solid currentColor;
+    background: var(--theme-dot);
+}
