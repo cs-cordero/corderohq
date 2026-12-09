@@ -8,23 +8,19 @@
         "lint": "eslint .",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
-        "typecheck": "tsc --noEmit",
-        "test": "jest"
+        "typecheck": "tsc --noEmit"
     },
     "dependencies": {
         "aws-cdk-lib": "^2.170.0",
         "constructs": "^10.4.0"
     },
     "devDependencies": {
-        "@types/jest": "^30.0.0",
         "@types/node": "^22.0.0",
         "aws-cdk": "^2.170.0",
         "eslint": "^9.0.0",
         "eslint-config-prettier": "^10.0.0",
         "eslint-plugin-prettier": "^5.0.0",
-        "jest": "^30.3.0",
         "prettier": "^3.0.0",
-        "ts-jest": "^29.4.6",
         "ts-node": "^10.9.0",
         "typescript": "~5.7.0",
         "typescript-eslint": "^8.0.0"

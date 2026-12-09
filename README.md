@@ -86,7 +86,6 @@ cd web/personal-finance && npm install
 
 ```bash
 cd lambda && uv run pytest
-cd infra && npm test
 ```
 
 ## Deploy

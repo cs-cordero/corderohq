@@ -1849,7 +1849,7 @@ The Python unit tests are in `lambda/tests/`. These files hold the budget tests:
 `test_networth_*.py`. Every DynamoDB call and every Anthropic call is a mock (`MagicMock`). Run
 `uv run pytest` from `lambda/`.
 
-The CDK tests are in `infra/test/`. Run `npm test` from `infra/`.
+The CDK in `infra/` has no tests.
 
 The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`. Run `npm test` from
 `web/personal-finance/`.

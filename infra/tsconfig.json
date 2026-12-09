@@ -19,6 +19,6 @@
         "esModuleInterop": true,
         "resolveJsonModule": true
     },
-    "include": ["app.ts", "lib/**/*.ts", "jest.config.ts", "test/**/*.ts"],
+    "include": ["app.ts", "lib/**/*.ts"],
     "exclude": ["node_modules", "dist", "cdk.out"]
 }

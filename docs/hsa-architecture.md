@@ -281,7 +281,7 @@ during development.
 ## Tests
 
 - **Python** — 113 unit tests in 9 files. Every AWS call is a mock. Run `uv run pytest`.
-- **TypeScript** — 47 CDK tests in 2 files. Run `npm test` from `infra/`.
+- **TypeScript** — The CDK in `infra/` has no tests.
 
 The fixtures in `conftest.py` set dummy AWS credentials and SNS topic ARNs. Without them, the
 `boto3.client()` calls at module level fail during the import.

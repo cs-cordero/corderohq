@@ -191,11 +191,9 @@ cd lambda
 uv run pytest              # every test
 uv run pytest -v           # more output
 uv run pytest tests/test_receipt_handler.py  # one file
-
-# TypeScript CDK (47 tests)
-cd infra
-npm test
 ```
+
+The CDK in `infra/` has no tests.
 
 ## Lint and format
 
