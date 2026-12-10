@@ -5,10 +5,18 @@ import logging
 from email.utils import parseaddr
 from typing import Any
 
-from corderohq.archiver.processor import ProcessingResult, process_attachment
-from corderohq.aws.s3 import fetch_raw_email, fetch_upload, tag_raw_email
+from corderohq.archiver.fields import parse_patients
+from corderohq.archiver.limits import RECEIPT_CONTENT_TYPES, ReceiptLimitError
+from corderohq.archiver.processor import ProcessingResult, analyze_for_review, process_attachment, store_only
+from corderohq.aws.s3 import fetch_raw_email, fetch_upload, is_raw_upload_key, tag_raw_email
 from corderohq.aws.ses import parse_ses_email
-from corderohq.aws.sns import notify_detailed_failure, notify_failure, notify_rejection, notify_success
+from corderohq.aws.sns import (
+    notify_detailed_failure,
+    notify_failure,
+    notify_limit,
+    notify_rejection,
+    notify_success,
+)
 from corderohq.aws.ssm import get_ssm_param
 from corderohq.util import get_env_var
 
@@ -18,6 +26,7 @@ LOGGER.setLevel(logging.INFO)
 BUCKET_NAME = get_env_var("BUCKET_NAME")
 SSM_API_KEY_PARAM = get_env_var("SSM_API_KEY_PARAM")
 SSM_ALLOWED_SENDERS_PARAM = get_env_var("SSM_ALLOWED_SENDERS_PARAM")
+SSM_PATIENTS_PARAM = get_env_var("SSM_PATIENTS_PARAM")
 
 FORCE_STORE_PREFIX = "FORCE_STORE"
 
@@ -33,8 +42,8 @@ def process_receipt(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
 
 def _handle(event: dict[str, Any]) -> dict[str, Any]:
-    if event.get("source") == "web-upload":
-        return _handle_web_upload(event)
+    if event.get("source") == "web-analyze":
+        return _handle_web_analyze(event)
     return _handle_ses(event)
 
 
@@ -79,6 +88,7 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
         len(parsed.body),
     )
     api_key = get_ssm_param(SSM_API_KEY_PARAM)
+    patients = _patients()
 
     failed_attachments: list[str] = []
     for i, attachment in enumerate(parsed.attachments):
@@ -98,8 +108,14 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
                 force_store=force_store,
                 api_key=api_key,
                 bucket=BUCKET_NAME,
+                patients=patients,
             )
             _send_notifications(result)
+        except ReceiptLimitError as exc:
+            # The sender can correct this one, so it goes to the household topic only.
+            LOGGER.warning("Attachment %s breaks a limit: %s", attachment.filename, exc)
+            notify_limit(str(exc))
+            failed_attachments.append(attachment.filename)
         except Exception as exc:
             LOGGER.exception("Failed to process attachment %s", attachment.filename)
             notify_failure(f"Failed to process attachment: {attachment.filename}")
@@ -117,55 +133,70 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
     return {"statusCode": 200, "body": "Processed"}
 
 
-def _handle_web_upload(event: dict[str, Any]) -> dict[str, Any]:
-    bucket = event["bucket"]
+def _handle_web_analyze(event: dict[str, Any]) -> dict[str, Any]:
+    """Read a browser upload for the review on the page, or store it with no analysis.
+
+    The API Lambda calls this one synchronously. The bucket always comes from the environment, and
+    never from the event.
+    """
     key = event["key"]
     content_type = event["content_type"]
     filename = event["filename"]
-    force_store = event.get("force_store", False)
-    store_only = event.get("store_only", False)
+    force_store = bool(event.get("force_store", False))
+    want_store_only = bool(event.get("store_only", False))
 
-    LOGGER.info("Processing web upload: %s (content_type=%s, store_only=%s)", filename, content_type, store_only)
+    if not is_raw_upload_key(key) or content_type not in RECEIPT_CONTENT_TYPES:
+        return _json(400, {"error": "The upload key or the file type is not valid"})
 
-    data = fetch_upload(bucket, key)
-    api_key = get_ssm_param(SSM_API_KEY_PARAM)
+    LOGGER.info("Processing web upload: %s (content_type=%s, store_only=%s)", filename, content_type, want_store_only)
 
-    result = process_attachment(
-        data=data,
-        content_type=content_type,
-        filename=filename,
-        force_store=force_store,
-        api_key=api_key,
-        bucket=bucket,
-        store_only=store_only,
+    data = fetch_upload(BUCKET_NAME, key)
+    try:
+        if want_store_only:
+            return _json(200, {"receipt_s3_uri": store_only(data, content_type, filename, BUCKET_NAME)})
+
+        result = analyze_for_review(
+            data=data,
+            content_type=content_type,
+            filename=filename,
+            force_store=force_store,
+            api_key=get_ssm_param(SSM_API_KEY_PARAM),
+            bucket=BUCKET_NAME,
+            patients=_patients(),
+        )
+    except ReceiptLimitError as exc:
+        return _json(422, {"error": str(exc)})
+
+    return _json(
+        200,
+        {
+            "upload_id": result.upload_id,
+            "entries": [
+                {
+                    "service_date": e.service_date.isoformat() if e.service_date else "",
+                    "payment_date": e.payment_date.isoformat() if e.payment_date else "",
+                    "provider": e.provider,
+                    "patient": e.patient,
+                    "category": e.category,
+                    "description": e.description,
+                    "amount": f"{e.amount:.2f}",
+                }
+                for e in result.entries
+            ],
+            "rejections": [
+                {"filename": r.filename, "description": r.description, "reasoning": r.reasoning}
+                for r in result.rejections
+            ],
+        },
     )
 
-    response_body = {
-        "entries": [
-            {
-                "service_date": e.service_date.isoformat() if e.service_date else None,
-                "payment_date": e.payment_date.isoformat() if e.payment_date else None,
-                "provider": e.provider,
-                "patient": e.patient,
-                "category": e.category,
-                "description": e.description,
-                "amount": e.amount,
-                "receipt_s3_uri": e.receipt_s3_uri,
-            }
-            for e in result.entries
-        ],
-        "rejections": [
-            {
-                "filename": r.filename,
-                "description": r.description,
-                "reasoning": r.reasoning,
-            }
-            for r in result.rejections
-        ],
-        "receipt_s3_uri": result.receipt_s3_uri,
-    }
 
-    return {"statusCode": 200, "body": json.dumps(response_body)}
+def _patients() -> tuple[str, ...]:
+    return parse_patients(get_ssm_param(SSM_PATIENTS_PARAM))
+
+
+def _json(status: int, body: dict[str, Any]) -> dict[str, Any]:
+    return {"statusCode": status, "body": json.dumps(body)}
 
 
 def _send_notifications(result: ProcessingResult) -> None:

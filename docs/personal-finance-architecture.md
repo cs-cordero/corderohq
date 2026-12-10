@@ -472,7 +472,7 @@ real date, as YYYY-MM-DD, and two rows of one commit must not have the same fing
 |        |                                          | deactivation are NOT restored.     |
 +--------+------------------------------------------+------------------------------------+
 | DELETE | /api/categories/{id}                     | Hard delete. Admin-only            |
-|        |                                          | (budget-admin-{stage} group claim  |
+|        |                                          | (personal-finance-admin-{stage} group claim  |
 |        |                                          | required). Cascade-deletes the     |
 |        |                                          | Category row, every Budget row     |
 |        |                                          | referencing it (all year-months,   |
@@ -709,8 +709,8 @@ a time.
 
 ### Admin override
 
-The override is a Cognito user pool group, named `budget-admin-{stage}` — for example
-`budget-admin-dev` and `budget-admin-prod`. The name holds the stage on purpose, so that an admin
+The override is a Cognito user pool group, named `personal-finance-admin-{stage}` — for example
+`personal-finance-admin-dev` and `personal-finance-admin-prod`. The name holds the stage on purpose, so that an admin
 in dev is not an admin in prod. The Lambda reads its `STAGE` environment variable, and it builds
 the group name it expects on each request.
 
@@ -718,7 +718,7 @@ The API Gateway JWT authorizer puts the `cognito:groups` claim from the access t
 Lambda event. The handler then does these steps:
 
 1. It reads `override: true` from the request body. The default is `false`.
-2. If `override` is true, it looks for `budget-admin-{STAGE}` in `cognito:groups`. If that group is
+2. If `override` is true, it looks for `personal-finance-admin-{STAGE}` in `cognito:groups`. If that group is
    absent, it returns `403`.
 3. If the group is present, it skips the editability check, for this one request only.
 4. For a write to a budget target, through `/replace` or `/update`, it sets `override: true` on every
@@ -1344,11 +1344,11 @@ historical record. Do not use it for "I no longer want to budget this". Deactiva
 
 ### Access
 
-Only an admin can do this. The handler checks the `budget-admin-{stage}` claim on each call. There
+Only an admin can do this. The handler checks the `personal-finance-admin-{stage}` claim on each call. There
 is no `override` flag. The admin group alone gives the right.
 
 The Arrange mode of Allocations does not offer the hard delete. Only the Admin page does. The
-sidebar shows the Admin item only when the JWT carries the `budget-admin-{stage}` claim, and the
+sidebar shows the Admin item only when the JWT carries the `personal-finance-admin-{stage}` claim, and the
 Admin page shows "Admin only" to any other user.
 
 ### Pre-flight (dry run)
@@ -1385,7 +1385,7 @@ Body: {
 
 What the handler does:
 
-1. It checks the `budget-admin-{stage}` claim. If the claim is absent, it returns `403`.
+1. It checks the `personal-finance-admin-{stage}` claim. If the claim is absent, it returns `403`.
 2. It checks three things: `confirm` is `true`, `confirmName` equals the current `Category.name`,
    and `explanation` is not empty. If any check fails, it returns `400`.
 3. It then does these four steps as one operation:
@@ -1436,7 +1436,7 @@ JWT claim, see **Editability and the Admin Override > Admin override**, above.
 
 ### Bootstrap
 
-The CDK makes the `budget-admin-{stage}` Cognito group in the stack that holds the user pool. The
+The CDK makes the `personal-finance-admin-{stage}` Cognito group in `Platform-{stage}-AuthStack`. The
 group is **empty after a deploy**. The person who deploys adds themselves, and anyone else who
 needs admin rights, with this command:
 
@@ -1444,7 +1444,7 @@ needs admin rights, with this command:
 aws cognito-idp admin-add-user-to-group \
   --user-pool-id <pool-id> \
   --username <email> \
-  --group-name budget-admin-{stage}
+  --group-name personal-finance-admin-{stage}
 ```
 
 The new admin must sign out and sign in again. The new JWT then carries the `cognito:groups` claim.
@@ -1453,7 +1453,7 @@ the correct tool for it.
 
 ### Session model
 
-The app shows a **Use admin override** button **only when the JWT carries `budget-admin-{stage}`**.
+The app shows a **Use admin override** button **only when the JWT carries `personal-finance-admin-{stage}`**.
 The button is in the "Locked month" banner of each page. The override has two states: Off, which is
 the default, and On. The pressed button says "Override on".
 
@@ -1472,8 +1472,8 @@ The pressed button, in the warn colour, shows that the override is on. It is on 
 override applies to. The override ends at each change of page or month, so it cannot stay on by
 mistake.
 
-A user in `budget-admin-dev` is an admin in dev only. To make that user an admin in prod, someone
-must add them to `budget-admin-prod` as well. The server enforces this. The Lambda reads its
+A user in `personal-finance-admin-dev` is an admin in dev only. To make that user an admin in prod, someone
+must add them to `personal-finance-admin-prod` as well. The server enforces this. The Lambda reads its
 `STAGE` environment variable on each request. It then rejects an override or a hard delete when the
 JWT does not carry the group for that stage.
 
@@ -1650,7 +1650,7 @@ What the handler does:
 1. It runs `editability(row.transactionDate.yearMonth, now)` for every row.
 2. If any row is LOCKED, and no override applies, the response is `409 Conflict`. It reports the
    fault on each row, and the app **writes no rows**. An override does not apply when the client
-   did not ask for one, or when the JWT has no `budget-admin-{stage}` claim.
+   did not ask for one, or when the JWT has no `personal-finance-admin-{stage}` claim.
 3. If every row passes, or an override applies, the app writes every row. It writes to the
    Transactions table with `BatchWriteItem`. If the retries for a part-written batch run out, the
    request returns `500`.
@@ -1838,7 +1838,7 @@ The CDK stack sends the build output to S3 with a `BucketDeployment`. That step 
 `config.json` beside it, which holds the Cognito domain, the Cognito region, the client ID, and the
 stage. One bundle
 therefore works in every stage. The stage value is what lets the frontend build the
-`budget-admin-{stage}` group name it expects.
+`personal-finance-admin-{stage}` group name it expects.
 
 ### Own-value indicator
 
@@ -1860,7 +1860,7 @@ The default is `10`. The server refuses a limit that is not a whole number from 
 
 ### Admin page
 
-`features/admin/AdminPage` holds the hard delete of a category, for a budget-admin user only. It
+`features/admin/AdminPage` holds the hard delete of a category, for an admin only. It
 shows the deletion preview, asks for the exact name of the category and an explanation, and asks
 again before the delete. The server needs `confirm: true`, the exact name, and an explanation of at
 most 1,000 characters.
@@ -1954,13 +1954,13 @@ The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`
   user confirms, and the user can undo it. The hard delete is the admin operation for "this
   category should never have existed". It deletes every Budget row and every Transaction in all
   year-months, including the locked ones. It writes a `CATEGORY_HARD_DELETE` audit entry, and it
-  breaks Spec 2 for that category on purpose. It needs the `budget-admin-{stage}` group claim and a
+  breaks Spec 2 for that category on purpose. It needs the `personal-finance-admin-{stage}` group claim and a
   typed name, and only the Admin page offers it. Allocations cannot reach it.
 - **The server computes editability** — The app works out the lock state and the grace state from
   ET, on each request that changes data. A client can therefore never make the backend write to a
-  locked month. The `budget-admin-{stage}` group claim is the only way to get an override, and the
+  locked month. The `personal-finance-admin-{stage}` group claim is the only way to get an override, and the
   override flag means nothing without that claim.
-- **One admin group for each stage** — `budget-admin-dev` and `budget-admin-prod` are two separate
+- **One admin group for each stage** — `personal-finance-admin-dev` and `personal-finance-admin-prod` are two separate
   Cognito groups. An admin in dev is therefore not an admin in prod, even for the same person. This
   friction is deliberate, and someone must add the user to each group.
 - **The CSV commit checks the whole batch first** — The endpoint checks every row before it writes

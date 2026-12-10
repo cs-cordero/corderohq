@@ -19,6 +19,7 @@ os.environ.setdefault("ACCOUNT_TABLE_NAME", "test-Account")
 os.environ.setdefault("NETWORTH_SNAPSHOT_TABLE_NAME", "test-NetWorthSnapshot")
 os.environ.setdefault("SSM_API_KEY_PARAM", "/budget/anthropic-api-key")
 os.environ.setdefault("STAGE", "test")
+os.environ.setdefault("APP_NAME", "personal-finance")
 
 from corderohq.accounts import AccountType, CreateAccountArgs, FixedClassAccount
 from corderohq.aws.dynamodb import BudgetTargetAmounts
@@ -76,15 +77,33 @@ def _skip_hydration() -> "object":
         yield p
 
 
+_ACCESS_GROUP = "all-access-test"
+
+
+def _with_access_group(groups: str | list[str] | None) -> str | list[str]:
+    """Add the access group to `groups`, in the same shape, so that the access check passes."""
+    if groups is None:
+        return [_ACCESS_GROUP]
+    if isinstance(groups, list):
+        return [*groups, _ACCESS_GROUP]
+    stripped = groups.strip()
+    if stripped.startswith("["):
+        return json.dumps([*json.loads(stripped), _ACCESS_GROUP])
+    return f"{groups},{_ACCESS_GROUP}" if stripped else _ACCESS_GROUP
+
+
 def _make_event(
     method: str,
     path: str,
     body: dict | None = None,
     query: dict | None = None,
     groups: str | list[str] | None = None,
+    access: bool = True,
 ) -> dict:
     claims: dict[str, object] = {"email": "test@example.com"}
-    if groups is not None:
+    if access:
+        claims["cognito:groups"] = _with_access_group(groups)
+    elif groups is not None:
         claims["cognito:groups"] = groups
     event: dict = {
         "requestContext": {
@@ -126,6 +145,34 @@ class TestRequestBody:
         result = handler(event, None)
         assert result["statusCode"] == 400
         mock_cg.create_category_group.assert_not_called()
+
+
+@patch("corderohq.personal_finance_handler._STAGE", "test")
+@patch("corderohq.personal_finance_handler._APP_NAME", "personal-finance")
+class TestAppAccess:
+    @pytest.mark.parametrize(
+        "groups",
+        [
+            None,
+            [],
+            ["all-access-prod"],
+            ["personal-finance-prod"],
+            ["hsa-test"],
+            ["personal-finance-admin-test"],
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    def test_a_user_without_access_gets_a_403(self, mock_cg: MagicMock, groups: list[str] | None) -> None:
+        result = handler(_make_event("GET", "/api/category-groups", groups=groups, access=False), None)
+        assert result["statusCode"] == 403
+        mock_cg.get_all_category_groups.assert_not_called()
+
+    @pytest.mark.parametrize("groups", [["all-access-test"], ["personal-finance-test"]])
+    @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
+    def test_a_user_with_access_gets_through(self, mock_cg: MagicMock, groups: list[str]) -> None:
+        mock_cg.get_all_category_groups.return_value = []
+        result = handler(_make_event("GET", "/api/category-groups", groups=groups, access=False), None)
+        assert result["statusCode"] == 200
 
 
 class TestGetCategories:
@@ -588,7 +635,7 @@ class TestDeactivateCategory:
         mock_bt.delete_single_budget_target.assert_not_called()
 
 
-_ADMIN_GROUP_FOR_HARD_DELETE = "budget-admin-test"
+_ADMIN_GROUP_FOR_HARD_DELETE = "personal-finance-admin-test"
 
 
 class TestHardDeleteCategory:
@@ -1990,7 +2037,7 @@ class TestGetBudgetLaterChanges:
         assert result["statusCode"] == 400
 
 
-_ADMIN_GROUP = "budget-admin-test"
+_ADMIN_GROUP = "personal-finance-admin-test"
 
 
 class TestEditabilityEnforcement:

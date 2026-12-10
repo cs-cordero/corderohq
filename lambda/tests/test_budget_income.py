@@ -21,6 +21,7 @@ os.environ.setdefault("ACCOUNT_TABLE_NAME", "test-Account")
 os.environ.setdefault("NETWORTH_SNAPSHOT_TABLE_NAME", "test-NetWorthSnapshot")
 os.environ.setdefault("SSM_API_KEY_PARAM", "/budget/anthropic-api-key")
 os.environ.setdefault("STAGE", "test")
+os.environ.setdefault("APP_NAME", "personal-finance")
 
 from corderohq.aws.dynamodb import (
     IncomeSourceTable,
@@ -64,7 +65,7 @@ _CURRENT = "2026-06"
 _NEXT = "2026-07"
 _FUTURE = "2026-09"
 _LOCKED = "2026-03"
-_ADMIN_GROUP = "budget-admin-test"
+_ADMIN_GROUP = "personal-finance-admin-test"
 
 _SALARY_BODY: dict[str, Any] = {
     "incomeSourceId": "s1",
@@ -481,9 +482,8 @@ def tables() -> Iterator[dict[str, MagicMock]]:
 
 
 def _event(method: str, path: str, body: dict[str, Any] | None = None, admin: bool = False) -> dict[str, Any]:
-    claims: dict[str, object] = {"email": "test@example.com"}
-    if admin:
-        claims["cognito:groups"] = [_ADMIN_GROUP]
+    groups = ["all-access-test", _ADMIN_GROUP] if admin else ["all-access-test"]
+    claims: dict[str, object] = {"email": "test@example.com", "cognito:groups": groups}
     event: dict[str, Any] = {
         "requestContext": {"http": {"method": method}, "authorizer": {"jwt": {"claims": claims}}},
         "rawPath": path,
