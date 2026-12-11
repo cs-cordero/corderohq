@@ -1,5 +1,6 @@
 import json
 import os
+from typing import cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -151,7 +152,8 @@ class TestCategorizeTransactionsInBatches:
         self, mock_anthropic_cls: MagicMock, mock_ssm: MagicMock
     ) -> None:
         def answer(**kwargs: object) -> MagicMock:
-            text = kwargs["messages"][0]["content"][0]["text"]  # type: ignore[index]
+            messages = cast(list[dict[str, list[dict[str, str]]]], kwargs["messages"])
+            text = messages[0]["content"][0]["text"]
             lines = [line for line in text.split("\n") if "|" in line and line.split("|")[0].isdigit()]
             return _mock_llm_response(
                 json.dumps(

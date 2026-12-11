@@ -19,13 +19,7 @@ export const NO_ROWS_MESSAGE = "The file has no transactions";
 
 /** The flags of a row, in the order that decides which one shows. A row shows only its first flag. */
 export type FlagKind =
-    | "lockedMonth"
-    | "needsCategory"
-    | "transferMatch"
-    | "manyPairs"
-    | "noPairFound"
-    | "unknownDirection"
-    | "llmGuess";
+    "lockedMonth" | "needsCategory" | "transferMatch" | "manyPairs" | "noPairFound" | "unknownDirection" | "llmGuess";
 
 /** One row of the upload, with the edits of the user. */
 export interface ImportRow {

@@ -1,6 +1,7 @@
 """Shared test fixtures for HSA receipt archiver tests."""
 
 import os
+from collections.abc import Callable
 from datetime import date
 from email.message import EmailMessage
 
@@ -47,14 +48,7 @@ def ledger_entry_no_dates() -> LedgerEntry:
 
 
 @pytest.fixture
-def make_mime_email() -> type[
-    tuple[
-        str,
-        str,
-        str,
-        list[tuple[str, str, bytes]] | None,
-    ]
-]:
+def make_mime_email() -> Callable[..., bytes]:
     """Factory fixture to build raw MIME email bytes.
 
     Usage:
@@ -90,4 +84,4 @@ def make_mime_email() -> type[
 
         return msg.as_bytes()
 
-    return _make  # type: ignore[return-value]
+    return _make

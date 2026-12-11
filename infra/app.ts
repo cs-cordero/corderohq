@@ -24,7 +24,7 @@ const platform = new PlatformStack(app, "PlatformStack", {
     terminationProtection: true,
     rootZone: dns.rootZone,
 });
-platform.addDependency(dns);
+platform.addStackDependency(dns);
 
 const hsaReceipts = new HsaReceiptsStack(app, "HsaReceiptArchiverStack", {
     env,
@@ -32,7 +32,7 @@ const hsaReceipts = new HsaReceiptsStack(app, "HsaReceiptArchiverStack", {
     rootZone: dns.rootZone,
     alertTopic: platform.alertTopic,
 });
-hsaReceipts.addDependency(platform);
+hsaReceipts.addStackDependency(platform);
 
 const hsaWeb = new HsaWebStack(app, "HsaWebStack", {
     env,
@@ -46,8 +46,8 @@ const hsaWeb = new HsaWebStack(app, "HsaWebStack", {
     certificate: platform.certificate,
     alertTopic: platform.alertTopic,
 });
-hsaWeb.addDependency(platform);
-hsaWeb.addDependency(hsaReceipts);
+hsaWeb.addStackDependency(platform);
+hsaWeb.addStackDependency(hsaReceipts);
 
 // The personal finance app. Make one set of stacks for each stage. The prod stacks have
 // termination protection, so that a `cdk destroy` by mistake cannot remove the live data or
@@ -61,7 +61,7 @@ function createPersonalFinanceStacks(stage: Stage): void {
         stage,
         terminationProtection,
     });
-    data.addDependency(platform);
+    data.addStackDependency(platform);
 
     const web = new PersonalFinanceWebStack(app, `${prefix}-WebStack`, {
         env,
@@ -82,8 +82,8 @@ function createPersonalFinanceStacks(stage: Stage): void {
         accountTable: data.accountTable,
         netWorthSnapshotTable: data.netWorthSnapshotTable,
     });
-    web.addDependency(platform);
-    web.addDependency(data);
+    web.addStackDependency(platform);
+    web.addStackDependency(data);
 }
 
 createPersonalFinanceStacks("prod");
