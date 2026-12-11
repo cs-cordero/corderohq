@@ -34,7 +34,7 @@ def _mock_llm_response(text: str) -> MagicMock:
 
 class TestMapColumns:
     @patch("corderohq.budget.csv_import.llm.get_ssm_param", return_value="sk-ant-test")
-    @patch("corderohq.budget.csv_import.llm.anthropic.Anthropic")
+    @patch("anthropic.Anthropic")
     def test_returns_column_mapping(self, mock_anthropic_cls: MagicMock, mock_ssm: MagicMock) -> None:
         mock_client = MagicMock()
         mock_anthropic_cls.return_value = mock_client
@@ -49,7 +49,7 @@ class TestMapColumns:
         assert result["amount"] == "Amount"
 
     @patch("corderohq.budget.csv_import.llm.get_ssm_param", return_value="sk-ant-test")
-    @patch("corderohq.budget.csv_import.llm.anthropic.Anthropic")
+    @patch("anthropic.Anthropic")
     def test_handles_amount_invert_flag(self, mock_anthropic_cls: MagicMock, mock_ssm: MagicMock) -> None:
         mock_client = MagicMock()
         mock_anthropic_cls.return_value = mock_client
@@ -68,7 +68,7 @@ class TestMapColumns:
         assert result["amount_invert"] is True
 
     @patch("corderohq.budget.csv_import.llm.get_ssm_param", return_value="sk-ant-test")
-    @patch("corderohq.budget.csv_import.llm.anthropic.Anthropic")
+    @patch("anthropic.Anthropic")
     def test_prompt_has_headers_and_types_only(self, mock_anthropic_cls: MagicMock, mock_ssm: MagicMock) -> None:
         mock_client = MagicMock()
         mock_anthropic_cls.return_value = mock_client
@@ -82,7 +82,7 @@ class TestMapColumns:
 
 class TestCategorizeTransactions:
     @patch("corderohq.budget.csv_import.llm.get_ssm_param", return_value="sk-ant-test")
-    @patch("corderohq.budget.csv_import.llm.anthropic.Anthropic")
+    @patch("anthropic.Anthropic")
     def test_returns_category_assignments(self, mock_anthropic_cls: MagicMock, mock_ssm: MagicMock) -> None:
         mock_client = MagicMock()
         mock_anthropic_cls.return_value = mock_client
@@ -107,7 +107,7 @@ class TestCategorizeTransactions:
         assert result[0]["kind"] == "expense"
 
     @patch("corderohq.budget.csv_import.llm.get_ssm_param", return_value="sk-ant-test")
-    @patch("corderohq.budget.csv_import.llm.anthropic.Anthropic")
+    @patch("anthropic.Anthropic")
     def test_sends_each_description_once_and_maps_back(
         self, mock_anthropic_cls: MagicMock, mock_ssm: MagicMock
     ) -> None:
@@ -132,7 +132,7 @@ class TestCategorizeTransactions:
         assert [r["index"] for r in result] == [0, 1, 2]
 
     @patch("corderohq.budget.csv_import.llm.get_ssm_param", return_value="sk-ant-test")
-    @patch("corderohq.budget.csv_import.llm.anthropic.Anthropic")
+    @patch("anthropic.Anthropic")
     def test_unknown_kind_and_category_are_dropped(self, mock_anthropic_cls: MagicMock, mock_ssm: MagicMock) -> None:
         mock_client = MagicMock()
         mock_anthropic_cls.return_value = mock_client
@@ -147,7 +147,7 @@ class TestCategorizeTransactions:
 
 class TestCategorizeTransactionsInBatches:
     @patch("corderohq.budget.csv_import.llm.get_ssm_param", return_value="sk-ant-test")
-    @patch("corderohq.budget.csv_import.llm.anthropic.Anthropic")
+    @patch("anthropic.Anthropic")
     def test_many_descriptions_go_in_batches_and_map_back(
         self, mock_anthropic_cls: MagicMock, mock_ssm: MagicMock
     ) -> None:
@@ -170,7 +170,7 @@ class TestCategorizeTransactionsInBatches:
         assert [r["categoryName"] for r in result] == ["Food"] * 60
 
     @patch("corderohq.budget.csv_import.llm.get_ssm_param", return_value="sk-ant-test")
-    @patch("corderohq.budget.csv_import.llm.anthropic.Anthropic")
+    @patch("anthropic.Anthropic")
     def test_an_answer_cut_off_at_the_token_limit_is_an_error(
         self, mock_anthropic_cls: MagicMock, mock_ssm: MagicMock
     ) -> None:

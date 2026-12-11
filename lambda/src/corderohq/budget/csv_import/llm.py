@@ -2,9 +2,6 @@ import json
 import logging
 from typing import Any
 
-import anthropic
-from anthropic.types import TextBlock, TextBlockParam
-
 from corderohq.aws.ssm import get_ssm_param
 from corderohq.budget.csv_import.directions import TransactionKind
 from corderohq.util import get_env_var
@@ -73,6 +70,12 @@ def _get_api_key() -> str:
 
 def _call_llm(api_key: str, system: str, user_text: str) -> str:
     """Send one prompt to the AI/LLM, and return its text response."""
+
+    # The anthropic package takes seconds to import. Only the CSV import needs it, so the import
+    # happens here and not at module level. A module-level import made every cold start of the
+    # API Lambda slow, for every route.
+    import anthropic
+    from anthropic.types import TextBlock, TextBlockParam
 
     client = anthropic.Anthropic(api_key=api_key)
 
