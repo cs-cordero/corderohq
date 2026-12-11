@@ -23,7 +23,8 @@ interface PlatformStackProps extends cdk.StackProps {
  * AWS resources:
  * - ACM certificate: corderohq.com + *.corderohq.com + auth.corderohq.com + *.hsa.corderohq.com
  *   + *.finance.corderohq.com (DNS validated against the root zone, shared by every app)
- * - Cognito User Pool: corderohq-users (MFA required, TOTP, no self-signup)
+ * - Cognito User Pool: corderohq-users (MFA required, TOTP, passkey counts as MFA, password and passkey sign-in,
+ *   Essentials plan, no self-signup)
  * - Cognito User Pool Domain: auth.corderohq.com (custom domain)
  * - Route 53 A record: auth.corderohq.com → Cognito
  * - S3 bucket: corderohq-assets (static web assets, shared across apps)
@@ -156,6 +157,11 @@ export class PlatformStack extends cdk.Stack {
             signInAliases: { email: true },
             mfa: cognito.Mfa.REQUIRED,
             mfaSecondFactor: { sms: false, otp: true },
+            featurePlan: cognito.FeaturePlan.ESSENTIALS,
+            // Cognito refuses a sign-in policy without PASSWORD, so the password stays as a first factor.
+            signInPolicy: { allowedFirstAuthFactors: { password: true, passkey: true } },
+            passkeyRelyingPartyId: ROOT_DOMAIN,
+            passkeyUserVerification: cognito.PasskeyUserVerification.REQUIRED,
             passwordPolicy: {
                 minLength: 8,
                 requireLowercase: false,
@@ -172,6 +178,11 @@ export class PlatformStack extends cdk.Stack {
             removalPolicy: cdk.RemovalPolicy.RETAIN,
             deletionProtection: true,
         });
+
+        // With MFA on, Cognito accepts a passkey as a first sign-in factor only if the passkey counts as MFA.
+        // The L2 construct has no option for this, so the setting goes on the L1 resource.
+        const cfnUserPool = this.userPool.node.defaultChild as cognito.CfnUserPool;
+        cfnUserPool.webAuthnFactorConfiguration = "MULTI_FACTOR_WITH_USER_VERIFICATION";
 
         return this.userPool.addDomain("CustomDomain", {
             customDomain: {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Outlet, useLocation } from "react-router";
 import { useAdmin } from "../admin";
-import { getCurrentUserName, signOut } from "../auth";
+import { CognitoError, getCurrentUserName, isPasskeyCancelled, registerPasskey, signOut } from "../auth";
 import DevBanner from "../components/DevBanner";
 import DevSimulationInfoModal from "../components/DevSimulationInfoModal";
 import { readMonthParam } from "../hooks/useMonthParam";
@@ -55,6 +55,9 @@ function useDrawer(open: boolean, close: () => void) {
 export default function AppShell() {
     useOverrideReset();
     const [menuOpen, setMenuOpen] = useState(false);
+    // The result of the last "Add a passkey" click. Empty when there is nothing to show.
+    const [passkeyStatus, setPasskeyStatus] = useState("");
+    const [addingPasskey, setAddingPasskey] = useState(false);
     const menuButton = useRef<HTMLButtonElement>(null);
     // Close the drawer and give the focus back to the button that opened it.
     const closeMenu = useCallback(() => {
@@ -67,6 +70,22 @@ export default function AppShell() {
         if (menuOpen && event.target instanceof Element && event.target.closest("a")) setMenuOpen(false);
     };
     const userName = getCurrentUserName();
+
+    const addPasskey = async () => {
+        if (addingPasskey) return;
+        setAddingPasskey(true);
+        setPasskeyStatus("");
+        try {
+            await registerPasskey();
+            setPasskeyStatus("Passkey saved.");
+        } catch (error) {
+            if (isPasskeyCancelled(error)) return;
+            const reason = error instanceof CognitoError ? error.message : "Couldn’t reach the sign-in service.";
+            setPasskeyStatus(`Passkey not saved: ${reason}`);
+        } finally {
+            setAddingPasskey(false);
+        }
+    };
     // Transactions and Import CSV have wide tables, so their main area is wider.
     const wide = useLocation().pathname.startsWith("/transactions");
 
@@ -114,6 +133,19 @@ export default function AppShell() {
                     <div className={styles.navFoot}>
                         {userName && <div className={styles.signedIn}>Signed in · {userName}</div>}
                         <ThemeToggle />
+                        <button
+                            type="button"
+                            className={styles.footButton}
+                            disabled={addingPasskey}
+                            onClick={() => void addPasskey()}
+                        >
+                            <span>{addingPasskey ? "Adding a passkey…" : "Add a passkey"}</span>
+                        </button>
+                        {passkeyStatus && (
+                            <div role="status" className={styles.signedIn}>
+                                {passkeyStatus}
+                            </div>
+                        )}
                         <button type="button" className={styles.footButton} onClick={() => void signOut()}>
                             <span>Sign out</span>
                             <Icon name="arrowFromBar" size={12} />

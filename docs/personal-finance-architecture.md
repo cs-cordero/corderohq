@@ -43,7 +43,7 @@ web/personal-finance/    React + TypeScript frontend (Vite)
         ui/          The UI kit: components with no domain knowledge
         components/  Shared components that know the domain
         api.ts       Typed API client
-        auth.ts      Cognito sign-in (USER_PASSWORD_AUTH + hosted-page fallback) + token refresh
+        auth.ts      Cognito sign-in (passkey, password, hosted-page fallback) + passkey registration + token refresh
         ...
 lambda/src/corderohq/
     personal_finance_handler.py  Lambda entrypoint + HTTP routing
@@ -95,9 +95,10 @@ recovery. The removal policy is `RETAIN` in prod, and `DESTROY` in dev.
 
 ### PersonalFinanceWebStack
 
-The app layer. It makes a Cognito app client with no client secret. The client permits
-`USER_PASSWORD_AUTH` for the sign-in page of the app, and the authorization-code flow with PKCE for
-the hosted page. It also
+The app layer. It makes a Cognito app client with no client secret. The client permits `USER_AUTH`
+for the passkey sign-in, `USER_PASSWORD_AUTH` for the password sign-in, and the authorization-code
+flow with PKCE for the hosted page. Its OAuth scopes include `aws.cognito.signin.user.admin`, so
+that a token from the hosted page can register a passkey. It also
 makes a Lambda handler in Python 3.13, which can read and write DynamoDB and can call SSM
 `GetParameter`. It then makes an API Gateway HTTP API with a Cognito JWT authorizer, and a
 CloudFront distribution. That distribution serves both the React frontend and the API.
@@ -353,10 +354,36 @@ Browser --> CloudFront --> S3 (React app)
                 +--> /oauth2/* --> Cognito hosted UI (same-origin)
 ```
 
-The frontend signs the user in on its own page, `/login`. The page sends the email and the password
-to the Cognito API with `InitiateAuth` (`USER_PASSWORD_AUTH`). Cognito answers with the
+The frontend signs the user in on its own page, `/login`. The default sign-in uses a passkey. The
+page sends the email to the Cognito API with `InitiateAuth` (`USER_AUTH`, with
+`PREFERRED_CHALLENGE` set to `WEB_AUTHN`). Cognito answers with the `WEB_AUTHN` challenge and the
+options for the browser. The browser asks the user for the passkey, and the page sends the signed
+answer with `RespondToAuthChallenge`. Cognito then returns the tokens. A passkey counts as MFA, so
+no TOTP code is necessary.
+
+Cognito needs the user name to start a passkey sign-in. It has no flow that finds the user from the
+passkey. So after a good sign-in, the page keeps the email in `localStorage`. On the next visit, the
+page shows "Sign in as ..." and one button. "Use a different account" clears the stored email.
+
+A small "Sign in with Password" link in the footer opens the password sign-in. The page sends the
+email and the password with `InitiateAuth` (`USER_PASSWORD_AUTH`). Cognito answers with the
 `SOFTWARE_TOKEN_MFA` challenge, and the page sends the TOTP code with `RespondToAuthChallenge`.
-Cognito then returns the tokens.
+
+A signed-in user adds a passkey with "Add a passkey" in the sidebar. The app calls
+`StartWebAuthnRegistration`, the browser makes the passkey, and the app sends it to
+`CompleteWebAuthnRegistration`.
+
+The user pool needs three settings for passkeys, all in `PlatformStack`:
+
+- **The relying party ID is `corderohq.com`.** A browser accepts a passkey only on the domain of
+  the relying party or on a subdomain of it. With the parent domain, every app on a subdomain can
+  use the same passkey.
+- **`WebAuthnFactorConfiguration` is `MULTI_FACTOR_WITH_USER_VERIFICATION`.** With MFA on, Cognito
+  accepts a passkey as a first factor only if the passkey counts as MFA. The CDK L2 construct has
+  no option for this, so the stack sets it on the L1 resource.
+- **The sign-in policy permits `PASSWORD` and `WEB_AUTHN`.** Cognito refuses a policy without
+  `PASSWORD`, so the pool cannot be passkey only. The app shows the passkey first, and it puts the
+  password behind the footer link.
 
 Three rare steps have no screen in the app: the first sign-in with a temporary password
 (`NEW_PASSWORD_REQUIRED`), the TOTP setup (`MFA_SETUP`), and a password reset
@@ -1908,8 +1935,9 @@ The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`
   request has one shape. The hard delete keeps the `DELETE` verb on purpose. It destroys data and
   only an admin can do it, so it deserves the verb that shows danger, although that breaks the rule
   used everywhere else.
-- **The sign-in page in the app** — The daily sign-in (the password, then the TOTP code) uses the
-  Cognito API with `USER_PASSWORD_AUTH`. The password goes to Cognito over HTTPS, as it does on the
+- **The sign-in page in the app** — The daily sign-in uses a passkey with `USER_AUTH`. The password
+  sign-in (the password, then the TOTP code) stays behind a footer link, and it uses the Cognito API
+  with `USER_PASSWORD_AUTH`. The password goes to Cognito over HTTPS, as it does on the
   hosted page. SRP was the other choice. It keeps the password off the network, but it needs the
   Amplify package, and the gain is small for this app.
 - **The hosted page for the rare steps** — A new password, the TOTP setup, and a password reset

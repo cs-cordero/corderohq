@@ -43,7 +43,7 @@ interface PersonalFinanceWebStackProps extends cdk.StackProps {
  * Personal finance web app — React frontend served via CloudFront, API via API Gateway.
  *
  * AWS resources:
- * - Cognito User Pool Client: personal-finance-web-app-{stage} (USER_PASSWORD_AUTH for the app sign-in page; authorization code grant, PKCE for the hosted page)
+ * - Cognito User Pool Client: personal-finance-web-app-{stage} (USER_PASSWORD_AUTH and USER_AUTH for the app sign-in page; authorization code grant, PKCE for the hosted page)
  * - Cognito User Pool Group: budget-admin-{stage} (admin override authorization for budget feature)
  * - CloudWatch log group: /aws/lambda/personal-finance-handler-{stage}
  * - Lambda function: personal-finance-handler-{stage} (Python 3.13)
@@ -121,15 +121,21 @@ export class PersonalFinanceWebStack extends cdk.Stack {
             idTokenValidity: cdk.Duration.minutes(15),
             accessTokenValidity: cdk.Duration.minutes(15),
             refreshTokenValidity: cdk.Duration.days(1),
-            // The sign-in page of the app sends the password with USER_PASSWORD_AUTH. SRP stays on for the
-            // Cognito hosted page, which handles the first sign-in, the TOTP setup, and a password reset.
-            authFlows: { userPassword: true, userSrp: true },
+            // The password link of the sign-in page uses USER_PASSWORD_AUTH. The passkey sign-in uses USER_AUTH.
+            // SRP stays on for the Cognito hosted page.
+            authFlows: { userPassword: true, userSrp: true, user: true },
             oAuth: {
                 flows: { authorizationCodeGrant: true },
                 callbackUrls,
                 logoutUrls,
                 // PROFILE puts `given_name` into the ID token. The sidebar shows it as the name of the user.
-                scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
+                // COGNITO_ADMIN lets a token from the hosted page register a passkey.
+                scopes: [
+                    cognito.OAuthScope.OPENID,
+                    cognito.OAuthScope.EMAIL,
+                    cognito.OAuthScope.PROFILE,
+                    cognito.OAuthScope.COGNITO_ADMIN,
+                ],
             },
         });
     }

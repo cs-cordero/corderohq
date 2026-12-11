@@ -112,10 +112,14 @@ npx cdk deploy HsaWebStack --exclusively
         --user-attributes Name=email,Value=you@example.com Name=email_verified,Value=true \
             Name=given_name,Value=<your first name>
     ```
-    You get a temporary password by email. At the first sign-in, you set a new password and you
-    set up MFA with TOTP. The sign-in page of the app does not show these two steps. After the
-    password, the app sends you to the Cognito hosted page for them. Type the email and the
-    temporary password again there.
+    You get a temporary password by email. At the first sign-in, click "Sign in with Password" at
+    the bottom of the sign-in page. You then set a new password and you set up MFA with TOTP. The
+    sign-in page of the app does not show these two steps. After the password, the app sends you
+    to the Cognito hosted page for them. Type the email and the temporary password again there.
+
+    After that, click "Add a passkey" in the sidebar of the personal finance app. From then on,
+    sign in with the passkey. The sign-in page remembers the email on each browser, so a sign-in
+    needs only one click. The password and the TOTP code stay available as a fallback.
 
     To reset a forgotten password, use the AWS Console: Cognito > User pools > `corderohq-users` >
     Users > the user > Reset password. Cognito sends the user a code by email. At the next sign-in,

@@ -42,8 +42,9 @@ export function redirectToHostedSignIn(): void {
             response_type: "code",
             client_id: getConfig().clientId,
             redirect_uri: getConfig().appUrl + getConfig().callbackPath,
-            // "profile" puts `given_name` into the ID token. The app client must permit this scope.
-            scope: "openid email profile",
+            // "profile" puts `given_name` into the ID token. "aws.cognito.signin.user.admin" lets the access
+            // token register a passkey. The app client must permit both scopes.
+            scope: "openid email profile aws.cognito.signin.user.admin",
             code_challenge_method: "S256",
             code_challenge: challenge,
         });
@@ -261,6 +262,68 @@ export async function confirmSignInCode(challenge: CodeChallenge, code: string):
         ChallengeResponses: { USERNAME: challenge.username, SOFTWARE_TOKEN_MFA_CODE: code },
     });
     return stepOf(response, challenge.username);
+}
+
+// The two WebAuthn calls of the browser take the options as JSON. These methods are newer than the TypeScript
+// DOM types of this project, so this type names them.
+interface WebAuthnStatics {
+    parseRequestOptionsFromJSON(options: unknown): PublicKeyCredentialRequestOptions;
+    parseCreationOptionsFromJSON(options: unknown): PublicKeyCredentialCreationOptions;
+}
+
+function webAuthn(): WebAuthnStatics {
+    if (typeof PublicKeyCredential === "undefined" || !("parseRequestOptionsFromJSON" in PublicKeyCredential)) {
+        throw new CognitoError("PasskeyUnsupported", "This browser does not support passkeys.");
+    }
+    return PublicKeyCredential as unknown as WebAuthnStatics;
+}
+
+/** True if the user cancelled the browser prompt for a passkey. */
+export function isPasskeyCancelled(error: unknown): boolean {
+    return error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "AbortError");
+}
+
+/**
+ * Sign in with a passkey. Cognito sends the options for the browser, the browser asks the user for the passkey,
+ * and the page sends the signed answer back. A user without a passkey makes Cognito throw a CognitoError.
+ */
+export async function signInWithPasskey(email: string): Promise<SignInStep> {
+    const start = await callCognito<AuthResponse>("InitiateAuth", {
+        AuthFlow: "USER_AUTH",
+        ClientId: getConfig().clientId,
+        AuthParameters: { USERNAME: email, PREFERRED_CHALLENGE: "WEB_AUTHN" },
+    });
+    const optionsJson = start.ChallengeParameters?.CREDENTIAL_REQUEST_OPTIONS;
+    if (start.ChallengeName !== "WEB_AUTHN" || !start.Session || !optionsJson) {
+        throw new CognitoError("PasskeyUnavailable", "This account has no passkey.");
+    }
+    const username = start.ChallengeParameters?.USER_ID_FOR_SRP || email;
+    const options = webAuthn().parseRequestOptionsFromJSON(JSON.parse(optionsJson));
+    const credential = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null;
+    if (!credential) throw new DOMException("No passkey was chosen.", "NotAllowedError");
+
+    const response = await callCognito<AuthResponse>("RespondToAuthChallenge", {
+        ChallengeName: "WEB_AUTHN",
+        ClientId: getConfig().clientId,
+        Session: start.Session,
+        ChallengeResponses: { USERNAME: username, CREDENTIAL: JSON.stringify(credential.toJSON()) },
+    });
+    return stepOf(response, username);
+}
+
+/** Add a passkey to the signed-in user. The browser asks the user to create it. */
+export async function registerPasskey(): Promise<void> {
+    const accessToken = await getAccessToken();
+    const start = await callCognito<{ CredentialCreationOptions: unknown }>("StartWebAuthnRegistration", {
+        AccessToken: accessToken,
+    });
+    const options = webAuthn().parseCreationOptionsFromJSON(start.CredentialCreationOptions);
+    const credential = (await navigator.credentials.create({ publicKey: options })) as PublicKeyCredential | null;
+    if (!credential) throw new DOMException("No passkey was created.", "NotAllowedError");
+    await callCognito("CompleteWebAuthnRegistration", {
+        AccessToken: accessToken,
+        Credential: credential.toJSON(),
+    });
 }
 
 // Deduplicates concurrent refresh attempts — multiple parallel API calls that
