@@ -8,7 +8,7 @@ from datetime import date
 
 from corderohq.util import today
 
-_HEADERS = [
+LEDGER_HEADERS = [
     "Id",
     "Service Date",
     "Payment Date",
@@ -46,7 +46,7 @@ def create_empty_ledger() -> str:
     """Create a new empty CSV ledger with headers."""
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(_HEADERS)
+    writer.writerow(LEDGER_HEADERS)
     return buf.getvalue()
 
 

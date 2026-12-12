@@ -17,7 +17,7 @@ function plural(count: number, one: string, many: string): string {
     return `${count} ${count === 1 ? one : many}`;
 }
 
-/** The admin tools. Only a budget-admin user sees them. */
+/** The admin tools. Only a member of the admin group sees them. */
 export default function AdminPage() {
     const { isAdminUser } = useAdmin();
     return (
@@ -26,7 +26,7 @@ export default function AdminPage() {
             {isAdminUser ? (
                 <HardDeleteCategory />
             ) : (
-                <EmptyState title="Admin only" text="This page is only available to budget-admin users." />
+                <EmptyState title="Admin only" text="Only an admin can open this page." />
             )}
         </div>
     );

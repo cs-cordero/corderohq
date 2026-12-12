@@ -9,6 +9,7 @@ from enum import StrEnum
 from typing import Any, assert_never
 from zoneinfo import ZoneInfo
 
+from corderohq.access import has_app_access
 from corderohq.accounts import (
     CashFlowRole,
     parse_create_account_args,
@@ -42,7 +43,7 @@ from corderohq.aws.dynamodb import (
     get_cash_flow_role,
     new_recurring_income_id,
 )
-from corderohq.budget.auth import is_budget_admin
+from corderohq.budget.auth import is_personal_finance_admin
 from corderohq.budget.csv_import import (
     assign_fingerprints,
     bank_category_hint,
@@ -109,6 +110,7 @@ _NETWORTH_SNAPSHOT_TABLE = NetWorthSnapshotTable(get_env_var("NETWORTH_SNAPSHOT_
 _NOTE_TABLE = NoteTable(get_env_var("NOTE_TABLE_NAME"))
 _USER_POOL_ID = get_env_var("USER_POOL_ID")
 _STAGE = get_env_var("STAGE")
+_APP_NAME = get_env_var("APP_NAME")
 # The text of the 400 for a CSV file with no row that the upload can read. The Import page then shows its empty state.
 NO_ROWS_MESSAGE = "The file has no transactions"
 
@@ -208,6 +210,10 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
         user = _extract_user(event)
         LOGGER.info("Request from %s: %s %s", user["email"] or user["sub"] or "unknown", method, path)
+
+        # The access check comes before the route, so that a new route cannot skip it.
+        if not has_app_access(event, _APP_NAME, _STAGE):
+            return _response(403, "No access to this app")
 
         # Category groups
         if path == "/api/category-groups" and method == "GET":
@@ -551,7 +557,7 @@ def _get_category(event: dict[str, Any], category_id: str, now: datetime) -> dic
     if query.get("deletion_preview", "").lower() != "true":
         return _response(400, "GET /api/categories/{id} requires ?deletion_preview=true")
 
-    if not is_budget_admin(event, _STAGE):
+    if not is_personal_finance_admin(event, _STAGE):
         return _response(403, "Admin-only endpoint")
 
     item = _CATEGORY_TABLE.get_category_by_id(category_id)
@@ -591,7 +597,7 @@ def _hard_delete_category(event: dict[str, Any], category_id: str, user: dict[st
     CATEGORY_HARD_DELETE audit entry.
     """
 
-    if not is_budget_admin(event, _STAGE):
+    if not is_personal_finance_admin(event, _STAGE):
         return _response(403, "Admin-only endpoint")
 
     body = _parse_json_body(event) or {}
@@ -2885,8 +2891,8 @@ def _resolve_override(event: dict[str, Any], body: dict[str, Any]) -> tuple[bool
     requested = bool(body.get("override", False))
     if not requested:
         return (False, None)
-    if not is_budget_admin(event, _STAGE):
-        return (False, _response(403, "Admin override requires budget-admin group membership"))
+    if not is_personal_finance_admin(event, _STAGE):
+        return (False, _response(403, "Admin override requires personal-finance-admin group membership"))
     return (True, None)
 
 

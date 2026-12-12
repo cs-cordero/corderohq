@@ -6,15 +6,7 @@ import html
 import re
 from dataclasses import dataclass
 
-SUPPORTED_CONTENT_TYPES = frozenset(
-    {
-        "image/jpeg",
-        "image/png",
-        "image/gif",
-        "image/webp",
-        "application/pdf",
-    }
-)
+from corderohq.archiver.limits import RECEIPT_CONTENT_TYPES
 
 # A mail client can send the body as plain text, as HTML, or as both. Read every form, because
 # the body carries the FORCE_STORE flag. An HTML-only email left the body empty before.
@@ -106,7 +98,7 @@ def parse_ses_email(raw_email: bytes) -> ParsedEmail:
                 else:
                     body_parts.append(raw_text)
                     top_body_parts.append(raw_text)
-        elif content_type in SUPPORTED_CONTENT_TYPES:
+        elif content_type in RECEIPT_CONTENT_TYPES:
             payload = part.get_payload(decode=True)
             if isinstance(payload, bytes):
                 filename = part.get_filename() or f"attachment.{content_type.split('/')[-1]}"

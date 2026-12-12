@@ -2,7 +2,7 @@
  * Admin-mode context. Tracks two things:
  *
  * - `isAdminUser` — derived from the JWT `cognito:groups` claim. The user has
- *   admin capability if `budget-admin-{stage}` is in their groups. The provider
+ *   admin capability if `personal-finance-admin-{stage}` is in their groups. The provider
  *   reads the groups when it mounts, and again when `refreshAdminUser` runs. The
  *   callback page runs it after a sign-in, because the provider mounts before the
  *   tokens exist. (Backend re-verifies on every request, so nothing
@@ -27,7 +27,7 @@ interface AdminContextValue {
 const AdminContext = createContext<AdminContextValue | null>(null);
 
 function readIsAdminUser(): boolean {
-    return getCurrentUserGroups().includes(`budget-admin-${getConfig().stage}`);
+    return getCurrentUserGroups().includes(`personal-finance-admin-${getConfig().stage}`);
 }
 
 export function AdminProvider({ children }: { children: ReactNode }) {
