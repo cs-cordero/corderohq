@@ -1,10 +1,12 @@
 import * as cdk from "aws-cdk-lib";
-import * as acm from "aws-cdk-lib/aws-certificatemanager";
+import type * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as apigatewayv2 from "aws-cdk-lib/aws-apigatewayv2";
 import * as apigatewayv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import * as apigatewayv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
-import * as cognito from "aws-cdk-lib/aws-cognito";
+import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import type * as cognito from "aws-cdk-lib/aws-cognito";
+import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as route53 from "aws-cdk-lib/aws-route53";
@@ -14,12 +16,18 @@ import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
 import type * as sns from "aws-cdk-lib/aws-sns";
 import type { Construct } from "constructs";
 import { addLambdaErrorAlarm } from "./alarms";
-import { API_DOMAIN, HSA_ORIGIN } from "./constants";
+import type { Stage } from "./constants";
+import { createSpaRewriteFunction } from "./spa-rewrite";
+import { AUTH_DOMAIN, hsaDomain } from "./constants";
+
+// The folder that the frontend deployment reads. The React app does not exist yet, so a committed
+// placeholder page fills it. When the app exists, this path becomes "../web/hsa/dist".
+const _FRONTEND_DIR = "../web/hsa-placeholder";
 
 interface HsaWebStackProps extends cdk.StackProps {
+    readonly stage: Stage;
     readonly userPool: cognito.IUserPool;
-    readonly assetsBucket: s3.IBucket;
-    readonly distribution: cloudfront.IDistribution;
+    readonly userPoolClient: cognito.IUserPoolClient;
     readonly dataBucket: s3.IBucket;
     readonly processorFunction: lambda.IFunction;
     readonly rootZone: route53.IHostedZone;
@@ -28,79 +36,68 @@ interface HsaWebStackProps extends cdk.StackProps {
 }
 
 /**
- * HSA web UI — ledger editor and receipt upload.
+ * The HSA site of one stage: the React frontend through CloudFront, and the API through API
+ * Gateway. The page and the API have the same origin, so the API needs no CORS.
  *
  * AWS resources:
- * - Cognito User Pool Client: hsa-web-app (authorization code grant, PKCE)
- * - CloudWatch log group: /aws/lambda/hsa-web-handler
- * - Lambda function: hsa-web-handler (Python 3.13, boto3 only)
- * - CloudWatch alarm: hsa-web-handler-errors → shared alert topic
- * - IAM policy: S3 read/write on data bucket, Lambda invoke on processor
- * - API Gateway HTTP API: hsa-web-api (Cognito JWT authorizer, CORS)
- * - API Gateway routes: GET /ledger, PUT /ledger, GET /receipt, POST /receipt, DELETE /receipt, GET /orphaned-receipts
- * - API Gateway custom domain: api.hsa.corderohq.com
- * - API Gateway API mapping: api.hsa.corderohq.com → hsa-web-api
- * - Route 53 A record: api.hsa.corderohq.com → API Gateway
- * - S3 BucketDeployment: web/hsa/ → assets bucket hsa/ prefix (CloudFront invalidation)
+ * - CloudWatch log group: /aws/lambda/hsa-api-handler-{stage}
+ * - Lambda function: hsa-api-handler-{stage} (Python 3.13, boto3 only)
+ * - IAM policy: S3 read/write/delete on the data bucket, SSM GetParameter on /hsa/{stage}/patients,
+ *   Lambda invoke on the receipt Lambda
+ * - CloudWatch alarm (prod stage only): hsa-api-handler-prod-errors → shared alert topic
+ * - API Gateway HTTP API: hsa-api-{stage} (Cognito JWT authorizer with the stage client)
+ * - Lambda permission: one for the whole HTTP API to invoke hsa-api-handler-{stage}
+ * - API Gateway routes: /api/ledger (GET / PUT), /api/receipt (GET / DELETE), /api/uploads (POST),
+ *   /api/receipts/analyze (POST), /api/receipts/commit (POST), /api/drift (GET)
+ * - S3 bucket: hsa-assets-{stage}-{account}-{region} (frontend assets)
+ * - CloudFront distribution: S3 origin (frontend) + API Gateway origin (/api/*) + Cognito proxy (/oauth2/*)
+ * - CloudFront Function: hsa-spa-rewrite-{stage} (sends each app route of the default behavior to /index.html)
+ * - Route 53 A record: {stage domain} → CloudFront
+ * - S3 BucketDeployment: the frontend folder → assets bucket (CloudFront invalidation in prod,
+ *   config.json injection)
  */
 export class HsaWebStack extends cdk.Stack {
     constructor(scope: Construct, id: string, props: HsaWebStackProps) {
         super(scope, id, props);
 
-        cdk.Tags.of(this).add("project", "hsa-web");
+        const { stage } = props;
 
-        const userPoolClient = this.createUserPoolClient(props.userPool);
-        const webHandler = this.createLambda(props.dataBucket, props.processorFunction);
-        addLambdaErrorAlarm(this, "WebHandlerErrorAlarm", webHandler, props.alertTopic);
-        this.createApiGateway(props, userPoolClient, webHandler);
+        cdk.Tags.of(this).add("project", "hsa");
+        cdk.Tags.of(this).add("stage", stage);
 
-        // Deploy static web files to the shared assets bucket. `followSymlinks: EXTERNAL`
-        // resolves the favicon.svg symlink, which points outside web/hsa/ to web/shared/ so
-        // that every frontend shares one icon.
-        new s3deploy.BucketDeployment(this, "WebAssets", {
-            sources: [
-                s3deploy.Source.asset("../web/hsa", {
-                    followSymlinks: cdk.SymlinkFollowMode.EXTERNAL,
-                }),
-            ],
-            destinationBucket: props.assetsBucket,
-            destinationKeyPrefix: "hsa",
-            distribution: props.distribution,
-            distributionPaths: ["/*"],
+        const apiHandler = this.createLambda(props);
+
+        // Alarms for the prod stage only. The dev Lambda fails often during development, and an
+        // alarm on dev would make noise and hide a real one.
+        if (stage === "prod") {
+            addLambdaErrorAlarm(this, "ApiHandlerErrorAlarm", apiHandler, props.alertTopic);
+        }
+
+        const httpApi = this.createApiGateway(props, apiHandler);
+        const { distribution, assetsBucket } = this.createCloudFront(httpApi, stage, props.certificate);
+        this.createDnsRecords(props.rootZone, distribution, stage);
+        this.deployFrontend(assetsBucket, distribution, props.userPoolClient, stage);
+
+        new cdk.CfnOutput(this, "HttpApiUrl", {
+            value: httpApi.apiEndpoint,
+            description: `HSA HTTP API base URL (${stage}) — used as Vite /api proxy target in dev`,
         });
     }
 
-    private createUserPoolClient(userPool: cognito.IUserPool): cognito.UserPoolClient {
-        return new cognito.UserPoolClient(this, "WebAppClient", {
-            userPool,
-            userPoolClientName: "hsa-web-app",
-            generateSecret: false,
-            preventUserExistenceErrors: true,
-            enableTokenRevocation: true,
-            authSessionValidity: cdk.Duration.minutes(3),
-            idTokenValidity: cdk.Duration.minutes(15),
-            accessTokenValidity: cdk.Duration.minutes(15),
-            refreshTokenValidity: cdk.Duration.days(1),
-            oAuth: {
-                flows: { authorizationCodeGrant: true },
-                callbackUrls: [`${HSA_ORIGIN}/callback.html`],
-                logoutUrls: [`${HSA_ORIGIN}/`],
-                scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
-            },
-        });
-    }
+    private createLambda(props: HsaWebStackProps): lambda.Function {
+        const { stage, dataBucket, processorFunction } = props;
+        const patientsParam = `/hsa/${stage}/patients`;
 
-    private createLambda(dataBucket: s3.IBucket, processorFunction: lambda.IFunction): lambda.Function {
-        const logGroup = new logs.LogGroup(this, "WebHandlerLogGroup", {
-            logGroupName: "/aws/lambda/hsa-web-handler",
+        const logGroup = new logs.LogGroup(this, "ApiHandlerLogGroup", {
+            logGroupName: `/aws/lambda/hsa-api-handler-${stage}`,
             retention: logs.RetentionDays.ONE_MONTH,
             removalPolicy: cdk.RemovalPolicy.DESTROY,
         });
 
-        const webHandler = new lambda.Function(this, "WebHandler", {
-            functionName: "hsa-web-handler",
+        const apiHandler = new lambda.Function(this, "ApiHandler", {
+            functionName: `hsa-api-handler-${stage}`,
             runtime: lambda.Runtime.PYTHON_3_13,
-            handler: "corderohq.web_handler.handle",
+            handler: "corderohq.hsa_api_handler.handle",
             code: lambda.Code.fromAsset("../lambda", {
                 bundling: {
                     image: lambda.Runtime.PYTHON_3_13.bundlingImage,
@@ -115,109 +112,171 @@ export class HsaWebStack extends cdk.Stack {
                     ],
                 },
             }),
-            memorySize: 1024,
-            timeout: cdk.Duration.minutes(5),
+            memorySize: 512,
+            // API Gateway and CloudFront stop a request after 30 seconds, so a longer timeout
+            // gives nothing.
+            timeout: cdk.Duration.seconds(30),
             logGroup,
             environment: {
                 BUCKET_NAME: dataBucket.bucketName,
                 PROCESSOR_FUNCTION_NAME: processorFunction.functionName,
+                SSM_PATIENTS_PARAM: patientsParam,
+                APP_NAME: "hsa",
+                STAGE: stage,
             },
         });
 
-        dataBucket.grantReadWrite(webHandler);
-        processorFunction.grantInvoke(webHandler);
+        // The presigned POST and the presigned GET use the role of this Lambda, so the role needs
+        // the S3 rights that the browser uses. The write grant includes s3:DeleteObject*.
+        dataBucket.grantReadWrite(apiHandler);
+        processorFunction.grantInvoke(apiHandler);
 
-        return webHandler;
+        apiHandler.addToRolePolicy(
+            new iam.PolicyStatement({
+                actions: ["ssm:GetParameter"],
+                resources: [
+                    cdk.Arn.format(
+                        {
+                            service: "ssm",
+                            resource: "parameter",
+                            resourceName: patientsParam.slice(1),
+                        },
+                        this,
+                    ),
+                ],
+            }),
+        );
+
+        return apiHandler;
     }
 
-    private createApiGateway(
-        props: HsaWebStackProps,
-        userPoolClient: cognito.UserPoolClient,
-        webHandler: lambda.Function,
-    ): void {
+    private createApiGateway(props: HsaWebStackProps, apiHandler: lambda.Function): apigatewayv2.HttpApi {
+        const { stage } = props;
+
         const authorizer = new apigatewayv2Authorizers.HttpUserPoolAuthorizer("CognitoAuthorizer", props.userPool, {
-            userPoolClients: [userPoolClient],
+            userPoolClients: [props.userPoolClient],
         });
 
-        const httpIntegration = new apigatewayv2Integrations.HttpLambdaIntegration("WebHandlerIntegration", webHandler);
+        // One Lambda permission for the whole API, not one for each route. The Lambda resource
+        // policy has a size limit.
+        const integration = new apigatewayv2Integrations.HttpLambdaIntegration("ApiHandlerIntegration", apiHandler, {
+            scopePermissionToRoute: false,
+        });
 
         const httpApi = new apigatewayv2.HttpApi(this, "HttpApi", {
-            apiName: "hsa-web-api",
-            description: "HSA Receipts Web API",
+            apiName: `hsa-api-${stage}`,
+            description: `HSA API (${stage})`,
             defaultAuthorizer: authorizer,
-            corsPreflight: {
-                allowOrigins: [HSA_ORIGIN],
-                allowMethods: [
-                    apigatewayv2.CorsHttpMethod.GET,
-                    apigatewayv2.CorsHttpMethod.PUT,
-                    apigatewayv2.CorsHttpMethod.POST,
-                    apigatewayv2.CorsHttpMethod.DELETE,
-                    apigatewayv2.CorsHttpMethod.OPTIONS,
-                ],
-                allowHeaders: ["Authorization", "Content-Type"],
-                maxAge: cdk.Duration.hours(1),
-            },
         });
 
-        httpApi.addRoutes({
-            path: "/ledger",
-            methods: [apigatewayv2.HttpMethod.GET],
-            integration: httpIntegration,
-        });
+        // Each path is listed in full. If a path is absent here, API Gateway returns 404, and the
+        // Lambda never sees the request. Keep this list the same as the routes in
+        // hsa_api_handler.handle.
+        const routes: { path: string; methods: apigatewayv2.HttpMethod[] }[] = [
+            { path: "/api/ledger", methods: [apigatewayv2.HttpMethod.GET, apigatewayv2.HttpMethod.PUT] },
+            { path: "/api/receipt", methods: [apigatewayv2.HttpMethod.GET, apigatewayv2.HttpMethod.DELETE] },
+            { path: "/api/uploads", methods: [apigatewayv2.HttpMethod.POST] },
+            { path: "/api/receipts/analyze", methods: [apigatewayv2.HttpMethod.POST] },
+            { path: "/api/receipts/commit", methods: [apigatewayv2.HttpMethod.POST] },
+            { path: "/api/drift", methods: [apigatewayv2.HttpMethod.GET] },
+        ];
 
-        httpApi.addRoutes({
-            path: "/ledger",
-            methods: [apigatewayv2.HttpMethod.PUT],
-            integration: httpIntegration,
-        });
+        for (const route of routes) {
+            httpApi.addRoutes({
+                path: route.path,
+                methods: route.methods,
+                integration,
+            });
+        }
 
-        httpApi.addRoutes({
-            path: "/receipt",
-            methods: [apigatewayv2.HttpMethod.GET],
-            integration: httpIntegration,
-        });
-
-        httpApi.addRoutes({
-            path: "/receipt",
-            methods: [apigatewayv2.HttpMethod.POST],
-            integration: httpIntegration,
-        });
-
-        httpApi.addRoutes({
-            path: "/receipt",
-            methods: [apigatewayv2.HttpMethod.DELETE],
-            integration: httpIntegration,
-        });
-
-        httpApi.addRoutes({
-            path: "/orphaned-receipts",
-            methods: [apigatewayv2.HttpMethod.GET],
-            integration: httpIntegration,
-        });
-
-        const apiDomain = new apigatewayv2.DomainName(this, "ApiDomainName", {
-            domainName: API_DOMAIN,
-            certificate: props.certificate,
-        });
-
-        new apigatewayv2.ApiMapping(this, "ApiMapping", {
-            api: httpApi,
-            domainName: apiDomain,
-        });
-
-        this.createDnsRecords(props.rootZone, apiDomain);
+        return httpApi;
     }
 
-    private createDnsRecords(rootZone: route53.IHostedZone, apiDomain: apigatewayv2.DomainName): void {
-        new route53.ARecord(this, "ApiDnsRecord", {
+    private createCloudFront(
+        httpApi: apigatewayv2.HttpApi,
+        stage: Stage,
+        certificate: acm.ICertificate,
+    ): { distribution: cloudfront.Distribution; assetsBucket: s3.Bucket } {
+        // This bucket holds the frontend build and config.json, and nothing else. A build and a
+        // deploy make all of it again, so DESTROY is correct in both stages.
+        const assetsBucket = new s3.Bucket(this, "AssetsBucket", {
+            bucketName: `hsa-assets-${stage}-${this.account}-${this.region}`,
+            blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+            encryption: s3.BucketEncryption.S3_MANAGED,
+            enforceSSL: true,
+            removalPolicy: cdk.RemovalPolicy.DESTROY,
+            autoDeleteObjects: true,
+        });
+
+        const apiOriginDomain = `${httpApi.httpApiId}.execute-api.${this.region}.amazonaws.com`;
+
+        const distribution = new cloudfront.Distribution(this, "Distribution", {
+            comment: `HSA app (${stage})`,
+            defaultBehavior: {
+                origin: origins.S3BucketOrigin.withOriginAccessControl(assetsBucket),
+                viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+                cachePolicy: stage === "dev" ? cloudfront.CachePolicy.CACHING_DISABLED : undefined,
+                // The React router owns every app route. See spa-rewrite.ts for the reason that
+                // this is a function and not an error response.
+                functionAssociations: [
+                    {
+                        function: createSpaRewriteFunction(this, "SpaRewriteFunction", `hsa-spa-rewrite-${stage}`),
+                        eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+                    },
+                ],
+            },
+            additionalBehaviors: {
+                // This policy forwards every viewer header, and that includes Authorization.
+                "/api/*": {
+                    origin: new origins.HttpOrigin(apiOriginDomain),
+                    viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+                    cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+                    originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+                    allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+                },
+                "/oauth2/*": {
+                    origin: new origins.HttpOrigin(AUTH_DOMAIN),
+                    viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+                    cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+                    originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+                    allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+                },
+            },
+            defaultRootObject: "index.html",
+            priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+            domainNames: [hsaDomain(stage)],
+            certificate,
+        });
+
+        return { distribution, assetsBucket };
+    }
+
+    private deployFrontend(
+        assetsBucket: s3.Bucket,
+        distribution: cloudfront.Distribution,
+        userPoolClient: cognito.IUserPoolClient,
+        stage: Stage,
+    ): void {
+        new s3deploy.BucketDeployment(this, "FrontendDeployment", {
+            sources: [
+                s3deploy.Source.asset(_FRONTEND_DIR),
+                s3deploy.Source.jsonData("config.json", {
+                    cognitoDomain: `https://${AUTH_DOMAIN}`,
+                    cognitoRegion: this.region,
+                    clientId: userPoolClient.userPoolClientId,
+                    stage,
+                }),
+            ],
+            destinationBucket: assetsBucket,
+            ...(stage === "prod" ? { distribution, distributionPaths: ["/*"] } : {}),
+        });
+    }
+
+    private createDnsRecords(rootZone: route53.IHostedZone, distribution: cloudfront.Distribution, stage: Stage): void {
+        new route53.ARecord(this, "CloudFrontAlias", {
             zone: rootZone,
-            recordName: API_DOMAIN,
-            target: route53.RecordTarget.fromAlias(
-                new route53Targets.ApiGatewayv2DomainProperties(
-                    apiDomain.regionalDomainName,
-                    apiDomain.regionalHostedZoneId,
-                ),
-            ),
+            recordName: hsaDomain(stage),
+            target: route53.RecordTarget.fromAlias(new route53Targets.CloudFrontTarget(distribution)),
         });
     }
 }

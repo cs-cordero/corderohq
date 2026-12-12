@@ -9,9 +9,17 @@ import * as route53 from "aws-cdk-lib/aws-route53";
 import * as route53Targets from "aws-cdk-lib/aws-route53-targets";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
+import * as ses from "aws-cdk-lib/aws-ses";
 import * as sns from "aws-cdk-lib/aws-sns";
 import type { Construct } from "constructs";
-import { AUTH_DOMAIN, HSA_DOMAIN, PERSONAL_FINANCE_DOMAIN, ROOT_DOMAIN, WWW_DOMAIN } from "./constants";
+import {
+    AUTH_DOMAIN,
+    HSA_DOMAIN,
+    INBOUND_RULE_SET_NAME,
+    PERSONAL_FINANCE_DOMAIN,
+    ROOT_DOMAIN,
+    WWW_DOMAIN,
+} from "./constants";
 
 interface PlatformStackProps extends cdk.StackProps {
     readonly rootZone: route53.IHostedZone;
@@ -39,6 +47,8 @@ interface PlatformStackProps extends cdk.StackProps {
  * - SNS topic: corderohq-alerts (CloudWatch alarms, handler stack traces, AWS budget alerts)
  * - SNS topic policy: budgets.amazonaws.com may publish to corderohq-alerts
  * - Budget: corderohq-monthly-budget ($10 USD, whole account, alerts at 50/80/100% → alert topic)
+ * - SES receipt rule set: corderohq-inbound (shared by every app and stage; each app stack adds its
+ *   own rules; a person activates it by hand)
  */
 export class PlatformStack extends cdk.Stack {
     userPool!: cognito.UserPool;
@@ -46,6 +56,7 @@ export class PlatformStack extends cdk.Stack {
     distribution!: cloudfront.Distribution;
     certificate!: acm.Certificate;
     readonly alertTopic: sns.Topic;
+    readonly inboundRuleSet: ses.ReceiptRuleSet;
     private rootDistribution!: cloudfront.Distribution;
 
     constructor(scope: Construct, id: string, props: PlatformStackProps) {
@@ -74,6 +85,13 @@ export class PlatformStack extends cdk.Stack {
         );
 
         this.createBudgetAlerts();
+
+        // SES permits one active receipt rule set in an account and region. So the rule set is
+        // here, and each app stack adds its own rules to it. The CDK cannot activate a rule set.
+        // A person activates it one time, in SES > Email Receiving > Rule sets.
+        this.inboundRuleSet = new ses.ReceiptRuleSet(this, "InboundRuleSet", {
+            receiptRuleSetName: INBOUND_RULE_SET_NAME,
+        });
         this.createCertificate(rootZone);
         this.createCloudFront();
 

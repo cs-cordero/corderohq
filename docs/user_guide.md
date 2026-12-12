@@ -29,22 +29,33 @@ npm install
 **Build the personal finance frontend first.** Its stack sends `web/personal-finance/dist` to S3,
 and not the source. If you skip the build, the deploy sends the previous build again.
 
+**Do not use `npx cdk deploy --all`.** The app still holds the two legacy HSA stacks,
+`HsaReceiptArchiverStack` and `HsaWebStack`. They run the live prod HSA system until the cutover.
+They bundle the current code, so a deploy of them puts the new code in the old system. Name the
+stacks that you deploy:
+
 ```bash
 cd web/personal-finance && npm run build
-cd ../../infra && npx cdk deploy --all
+cd ../../infra
+npx cdk deploy PlatformStack                # only when the shared resources change
+npx cdk deploy "Platform-dev-*"             # the dev Cognito client and the dev groups
+npx cdk deploy "PersonalFinance-dev-*"
+npx cdk deploy "Hsa-dev-*"
 ```
 
-The other two frontends need no build step. Their stacks send the source folder directly.
+Use `prod` in place of `dev` for the prod stacks. The prod HSA stage has no web stack until the
+cutover.
 
 The CDK does the rest. It builds the Lambdas, and that includes Ghostscript. It makes the AWS
 resources, sends the web UI, and sets the permissions. The Lambda builds run in Docker, because
 some dependencies need a compiler.
 
-The stacks deploy in this order: `DnsStack`, then `PlatformStack`, then the app stacks. To deploy
-one stack alone, and to leave the stacks it depends on as they are, use `--exclusively`:
+The stacks deploy in this order: `DnsStack`, then `PlatformStack`, then `Platform-{stage}-AuthStack`,
+then the app stacks. To deploy one stack alone, and to leave the stacks it depends on as they are,
+use `--exclusively`:
 
 ```bash
-npx cdk deploy HsaWebStack --exclusively
+npx cdk deploy Hsa-dev-WebStack --exclusively
 ```
 
 ### First-time setup, after the first deploy
