@@ -73,14 +73,16 @@ lambda/src/corderohq/
                            One file for each table; the file name matches the table name
 infra/lib/
     personal-finance-dynamodb-stack.ts   DynamoDB tables
-    personal-finance-web-stack.ts        Cognito client, Lambda, API Gateway, CloudFront
+    personal-finance-web-stack.ts        Lambda, API Gateway, CloudFront
+    platform-auth-stack.ts               The Cognito client and the groups of each stage
 ```
 
 ## Infrastructure Overview
 
 Two CDK stacks hold this app. They build on `DnsStack`, which holds the single `corderohq.com`
-hosted zone, and on the shared `PlatformStack`, which holds the TLS certificate, the Cognito
-user pool, and the `corderohq-alerts` SNS topic.
+hosted zone, on the shared `PlatformStack`, which holds the TLS certificate, the Cognito user pool,
+and the `corderohq-alerts` SNS topic, and on `Platform-{stage}-AuthStack`, which holds the Cognito
+client and the groups of the stage.
 
 Both prod Lambda functions have a CloudWatch alarm on the `Errors` metric, and each alarm
 publishes to that shared topic. The dev stage has no alarm, because a dev failure is normal
@@ -93,13 +95,20 @@ This stack owns the DynamoDB tables. It stays separate from the web stack, so th
 app puts no data at risk. Every table bills for each request, and every table has point-in-time
 recovery. The removal policy is `RETAIN` in prod, and `DESTROY` in dev.
 
+### Platform-{stage}-AuthStack
+
+Every site of a stage uses one Cognito app client, `corderohq-web-{stage}`, with no client secret.
+The client permits `USER_AUTH` for the passkey sign-in, `USER_PASSWORD_AUTH` for the password
+sign-in, and the authorization-code flow with PKCE for the hosted page. Its OAuth scopes include
+`aws.cognito.signin.user.admin`, so that a token from the hosted page can register a passkey. Its
+callback URLs list every site of the stage, and on dev the localhost ports.
+
+The stack also makes the Cognito groups of the stage. `all-access-{stage}` opens every app of the
+stage. The API refuses a user who is in no group for the app.
+
 ### PersonalFinanceWebStack
 
-The app layer. It makes a Cognito app client with no client secret. The client permits `USER_AUTH`
-for the passkey sign-in, `USER_PASSWORD_AUTH` for the password sign-in, and the authorization-code
-flow with PKCE for the hosted page. Its OAuth scopes include `aws.cognito.signin.user.admin`, so
-that a token from the hosted page can register a passkey. It also
-makes a Lambda handler in Python 3.13, which can read and write DynamoDB and can call SSM
+The app layer. It makes a Lambda handler in Python 3.13, which can read and write DynamoDB and can call SSM
 `GetParameter`. It then makes an API Gateway HTTP API with a Cognito JWT authorizer, and a
 CloudFront distribution. That distribution serves both the React frontend and the API.
 
@@ -122,9 +131,11 @@ DnsStack (corderohq.com hosted zone)
     |
     +-- PlatformStack (shared TLS cert, shared Cognito User Pool)
             |
+            +-- Platform-{stage}-AuthStack (Cognito client, Cognito groups)
+            |       |
             +-- PersonalFinanceDynamoDbStack (DynamoDB tables)
             |       |
-            +-------+-- PersonalFinanceWebStack (Cognito client, Lambda, API Gateway, CloudFront)
+            +-------+-- PersonalFinanceWebStack (Lambda, API Gateway, CloudFront)
 ```
 
 ## Data Model (DynamoDB)

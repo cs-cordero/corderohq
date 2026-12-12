@@ -10,10 +10,32 @@ export const HSA_ORIGIN = `https://${HSA_DOMAIN}`;
 
 export const PERSONAL_FINANCE_DOMAIN = `finance.${ROOT_DOMAIN}`;
 
+// The one SES receipt rule set of the account. SES permits one active rule set in an account and
+// region, so every stage of every app puts its rules here. A person activates it by hand.
+export const INBOUND_RULE_SET_NAME = "corderohq-inbound";
+
+// The ports of the local Vite dev servers. The dev Cognito client and the dev CORS rules accept them.
+export const PERSONAL_FINANCE_LOCAL_ORIGIN = "http://localhost:5174";
+export const HSA_LOCAL_ORIGIN = "http://localhost:5175";
+
 export function personalFinanceDomain(stage: Stage): string {
     return stage === "prod" ? PERSONAL_FINANCE_DOMAIN : `dev.${PERSONAL_FINANCE_DOMAIN}`;
 }
 
 export function personalFinanceOrigin(stage: Stage): string {
     return `https://${personalFinanceDomain(stage)}`;
+}
+
+export function hsaDomain(stage: Stage): string {
+    return stage === "prod" ? HSA_DOMAIN : `dev.${HSA_DOMAIN}`;
+}
+
+export function hsaOrigin(stage: Stage): string {
+    return `https://${hsaDomain(stage)}`;
+}
+
+// The mail domain of the receipt address. It has the same name as the site. An MX record and an
+// A record can share a name.
+export function hsaMailDomain(stage: Stage): string {
+    return hsaDomain(stage);
 }
