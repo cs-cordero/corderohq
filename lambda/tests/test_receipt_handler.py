@@ -5,15 +5,29 @@ import os
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from corderohq.archiver.ledger import LedgerEntry
-from corderohq.archiver.processor import ProcessingResult, RejectionDetail
+from corderohq.archiver.limits import ReceiptLimitError
+from corderohq.archiver.processor import ProcessingResult, RejectionDetail, ReviewResult
 from corderohq.aws.ses import Attachment, ParsedEmail
 
 ENV_VARS = {
     "BUCKET_NAME": "test-bucket",
     "SSM_API_KEY_PARAM": "/test/api-key",
     "SSM_ALLOWED_SENDERS_PARAM": "/test/senders",
+    "SSM_PATIENTS_PARAM": "/test/patients",
 }
+
+_SSM_VALUES = {
+    "/test/api-key": "key",
+    "/test/senders": "allowed@example.com",
+    "/test/patients": "ALEX,SAM",
+}
+
+
+def _fake_ssm(name: str) -> str:
+    return _SSM_VALUES[name]
 
 
 def _make_ses_event(
@@ -40,8 +54,7 @@ def _make_ses_event(
 
 def _make_web_upload_event(**overrides: object) -> dict:
     defaults: dict[str, object] = {
-        "source": "web-upload",
-        "bucket": "test-bucket",
+        "source": "web-analyze",
         "key": "raw-uploads/abc.pdf",
         "content_type": "application/pdf",
         "filename": "receipt.pdf",
@@ -99,7 +112,7 @@ class TestSesPath:
         mock_notify_success: MagicMock,
         mock_tag: MagicMock,
     ) -> None:
-        mock_ssm.side_effect = lambda name: {"/test/api-key": "key", "/test/senders": "allowed@example.com"}[name]
+        mock_ssm.side_effect = _fake_ssm
         mock_parse.return_value = _make_parsed_email()
         mock_process.return_value = ProcessingResult(
             entries=[_sample_entry()],
@@ -133,7 +146,7 @@ class TestSesPath:
         mock_notify_success: MagicMock,
         mock_tag: MagicMock,
     ) -> None:
-        mock_ssm.side_effect = lambda name: {"/test/api-key": "key", "/test/senders": "allowed@example.com"}[name]
+        mock_ssm.side_effect = _fake_ssm
         mock_parse.return_value = _make_parsed_email(body="please keep this one\nforce_store\n")
         mock_process.return_value = ProcessingResult(entries=[_sample_entry()], rejections=[], receipt_s3_uri="s3://x")
 
@@ -159,7 +172,7 @@ class TestSesPath:
         mock_notify_success: MagicMock,
         mock_tag: MagicMock,
     ) -> None:
-        mock_ssm.side_effect = lambda name: {"/test/api-key": "key", "/test/senders": "allowed@example.com"}[name]
+        mock_ssm.side_effect = _fake_ssm
         mock_parse.return_value = _make_parsed_email(body="")
         mock_process.return_value = ProcessingResult(entries=[_sample_entry()], rejections=[], receipt_s3_uri="s3://x")
 
@@ -186,7 +199,7 @@ class TestSesPath:
         mock_tag: MagicMock,
     ) -> None:
         """The handler reads `top_body`, so a quoted rejection notification cannot set the flag."""
-        mock_ssm.side_effect = lambda name: {"/test/api-key": "key", "/test/senders": "allowed@example.com"}[name]
+        mock_ssm.side_effect = _fake_ssm
         mock_parse.return_value = _make_parsed_email(
             body='Thanks\n> re-send the email with "FORCE_STORE" in the body.',
             top_body="Thanks",
@@ -246,7 +259,7 @@ class TestSesPath:
         mock_parse: MagicMock,
         mock_tag: MagicMock,
     ) -> None:
-        mock_ssm.side_effect = lambda name: {"/test/api-key": "key", "/test/senders": "allowed@example.com"}[name]
+        mock_ssm.side_effect = _fake_ssm
         mock_parse.return_value = _make_parsed_email(sender="intruder@evil.com")
 
         from corderohq.receipt_handler import _handle
@@ -267,7 +280,7 @@ class TestSesPath:
         mock_parse: MagicMock,
         mock_tag: MagicMock,
     ) -> None:
-        mock_ssm.side_effect = lambda name: {"/test/api-key": "key", "/test/senders": "allowed@example.com"}[name]
+        mock_ssm.side_effect = _fake_ssm
         mock_parse.return_value = _make_parsed_email(attachments=[])
 
         from corderohq.receipt_handler import _handle
@@ -291,7 +304,7 @@ class TestSesPath:
         mock_reject: MagicMock,
         mock_tag: MagicMock,
     ) -> None:
-        mock_ssm.side_effect = lambda name: {"/test/api-key": "key", "/test/senders": "allowed@example.com"}[name]
+        mock_ssm.side_effect = _fake_ssm
         mock_parse.return_value = _make_parsed_email()
         mock_process.return_value = ProcessingResult(
             entries=[],
@@ -323,7 +336,7 @@ class TestSesPath:
         mock_notify_detailed: MagicMock,
         mock_tag: MagicMock,
     ) -> None:
-        mock_ssm.side_effect = lambda name: {"/test/api-key": "key", "/test/senders": "allowed@example.com"}[name]
+        mock_ssm.side_effect = _fake_ssm
         mock_parse.return_value = _make_parsed_email()
 
         from corderohq.receipt_handler import _handle
@@ -337,22 +350,20 @@ class TestSesPath:
         mock_tag.assert_called_once()
 
 
-class TestWebUploadPath:
+class TestWebAnalyzePath:
     @patch.dict(os.environ, ENV_VARS)
-    @patch("corderohq.receipt_handler.process_attachment")
+    @patch("corderohq.receipt_handler.analyze_for_review")
     @patch("corderohq.receipt_handler.fetch_upload", return_value=b"file-data")
-    @patch("corderohq.receipt_handler.get_ssm_param", return_value="api-key-123")
-    def test_happy_path(
+    @patch("corderohq.receipt_handler.get_ssm_param", side_effect=_fake_ssm)
+    def test_happy_path_returns_entries_for_review(
         self,
         mock_ssm: MagicMock,
         mock_fetch: MagicMock,
-        mock_process: MagicMock,
+        mock_analyze: MagicMock,
     ) -> None:
-        mock_process.return_value = ProcessingResult(
-            entries=[_sample_entry()],
-            rejections=[],
-            receipt_s3_uri="s3://test-bucket/receipts/2025/receipt.pdf",
-        )
+        entry = _sample_entry()
+        entry.receipt_s3_uri = ""
+        mock_analyze.return_value = ReviewResult(upload_id="a" * 32, entries=[entry], rejections=[])
 
         from corderohq.receipt_handler import _handle
 
@@ -360,82 +371,152 @@ class TestWebUploadPath:
 
         assert result["statusCode"] == 200
         body = json.loads(result["body"])
-        assert len(body["entries"]) == 1
-        assert body["entries"][0]["provider"] == "Dr Smith"
-        assert body["receipt_s3_uri"] == "s3://test-bucket/receipts/2025/receipt.pdf"
+        assert body["upload_id"] == "a" * 32
+        assert body["entries"] == [
+            {
+                "service_date": "2025-01-15",
+                "payment_date": "",
+                "provider": "Dr Smith",
+                "patient": "CHRIS",
+                "category": "Medical",
+                "description": "Office visit",
+                "amount": "100.00",
+            }
+        ]
         mock_fetch.assert_called_once_with("test-bucket", "raw-uploads/abc.pdf")
-        mock_process.assert_called_once()
+        assert mock_analyze.call_args.kwargs["patients"] == ("ALEX", "SAM", "UNKNOWN")
+        assert mock_analyze.call_args.kwargs["bucket"] == "test-bucket"
 
     @patch.dict(os.environ, ENV_VARS)
-    @patch("corderohq.receipt_handler.process_attachment")
+    @patch("corderohq.receipt_handler.analyze_for_review")
     @patch("corderohq.receipt_handler.fetch_upload", return_value=b"file-data")
-    @patch("corderohq.receipt_handler.get_ssm_param", return_value="api-key-123")
+    @patch("corderohq.receipt_handler.get_ssm_param", side_effect=_fake_ssm)
     def test_returns_rejections(
         self,
         mock_ssm: MagicMock,
         mock_fetch: MagicMock,
-        mock_process: MagicMock,
+        mock_analyze: MagicMock,
     ) -> None:
-        mock_process.return_value = ProcessingResult(
+        mock_analyze.return_value = ReviewResult(
+            upload_id=None,
             entries=[],
             rejections=[RejectionDetail("receipt.pdf", "Not eligible", "Not HSA related")],
-            receipt_s3_uri=None,
         )
 
         from corderohq.receipt_handler import _handle
 
         result = _handle(_make_web_upload_event())
 
-        assert result["statusCode"] == 200
         body = json.loads(result["body"])
-        assert len(body["rejections"]) == 1
+        assert body["upload_id"] is None
         assert body["rejections"][0]["reasoning"] == "Not HSA related"
 
     @patch.dict(os.environ, ENV_VARS)
-    @patch("corderohq.receipt_handler.process_attachment", side_effect=RuntimeError("boom"))
+    @patch("corderohq.receipt_handler.analyze_for_review", side_effect=ReceiptLimitError("PDF has 15 pages"))
     @patch("corderohq.receipt_handler.fetch_upload", return_value=b"file-data")
-    @patch("corderohq.receipt_handler.get_ssm_param", return_value="api-key-123")
+    @patch("corderohq.receipt_handler.get_ssm_param", side_effect=_fake_ssm)
+    @patch("corderohq.receipt_handler.notify_detailed_failure")
+    def test_a_limit_error_returns_422_and_no_alert(
+        self,
+        mock_notify: MagicMock,
+        mock_ssm: MagicMock,
+        mock_fetch: MagicMock,
+        mock_analyze: MagicMock,
+    ) -> None:
+        from corderohq.receipt_handler import process_receipt
+
+        result = process_receipt(_make_web_upload_event(), None)
+
+        assert result["statusCode"] == 422
+        assert json.loads(result["body"])["error"] == "PDF has 15 pages"
+        mock_notify.assert_not_called()
+
+    @patch.dict(os.environ, ENV_VARS)
+    @patch("corderohq.receipt_handler.analyze_for_review", side_effect=RuntimeError("boom"))
+    @patch("corderohq.receipt_handler.fetch_upload", return_value=b"file-data")
+    @patch("corderohq.receipt_handler.get_ssm_param", side_effect=_fake_ssm)
     @patch("corderohq.receipt_handler.notify_detailed_failure")
     def test_error_returns_500(
         self,
         mock_notify: MagicMock,
         mock_ssm: MagicMock,
         mock_fetch: MagicMock,
-        mock_process: MagicMock,
+        mock_analyze: MagicMock,
     ) -> None:
         from corderohq.receipt_handler import process_receipt
 
         result = process_receipt(_make_web_upload_event(), None)
+
         assert result["statusCode"] == 500
+        mock_notify.assert_called_once()
 
     @patch.dict(os.environ, ENV_VARS)
-    @patch("corderohq.receipt_handler.process_attachment")
+    @patch("corderohq.receipt_handler.analyze_for_review")
+    @patch("corderohq.receipt_handler.store_only", return_value="s3://test-bucket/receipts/2025/manual.pdf")
     @patch("corderohq.receipt_handler.fetch_upload", return_value=b"file-data")
-    @patch("corderohq.receipt_handler.get_ssm_param", return_value="api-key-123")
-    def test_store_only_passes_flag_and_returns_uri(
+    def test_store_only_returns_the_uri_with_no_analysis(
         self,
-        mock_ssm: MagicMock,
         mock_fetch: MagicMock,
-        mock_process: MagicMock,
+        mock_store_only: MagicMock,
+        mock_analyze: MagicMock,
     ) -> None:
-        mock_process.return_value = ProcessingResult(
-            entries=[],
-            rejections=[],
-            receipt_s3_uri="s3://test-bucket/receipts/2025/manual.pdf",
-        )
-
         from corderohq.receipt_handler import _handle
 
         result = _handle(_make_web_upload_event(store_only=True))
 
         assert result["statusCode"] == 200
-        body = json.loads(result["body"])
-        assert body["receipt_s3_uri"] == "s3://test-bucket/receipts/2025/manual.pdf"
-        assert body["entries"] == []
-        assert body["rejections"] == []
-        mock_process.assert_called_once()
-        call_kwargs = mock_process.call_args[1]
-        assert call_kwargs["store_only"] is True
+        assert json.loads(result["body"]) == {"receipt_s3_uri": "s3://test-bucket/receipts/2025/manual.pdf"}
+        mock_store_only.assert_called_once_with(b"file-data", "application/pdf", "receipt.pdf", "test-bucket")
+        mock_analyze.assert_not_called()
+
+    @patch.dict(os.environ, ENV_VARS)
+    @patch("corderohq.receipt_handler.fetch_upload")
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"key": "receipts/2025/r.pdf"},
+            {"key": "raw-uploads/../ledger/hsa-receipts.csv"},
+            {"content_type": "text/html"},
+        ],
+    )
+    def test_a_bad_key_or_type_returns_400(self, mock_fetch: MagicMock, overrides: dict[str, object]) -> None:
+        from corderohq.receipt_handler import _handle
+
+        result = _handle(_make_web_upload_event(**overrides))
+
+        assert result["statusCode"] == 400
+        mock_fetch.assert_not_called()
+
+
+class TestEmailLimits:
+    @patch.dict(os.environ, ENV_VARS)
+    @patch("corderohq.receipt_handler.tag_raw_email")
+    @patch("corderohq.receipt_handler.notify_detailed_failure")
+    @patch("corderohq.receipt_handler.notify_limit")
+    @patch("corderohq.receipt_handler.process_attachment", side_effect=ReceiptLimitError("too large"))
+    @patch("corderohq.receipt_handler.parse_ses_email")
+    @patch("corderohq.receipt_handler.fetch_raw_email", return_value=b"raw")
+    @patch("corderohq.receipt_handler.get_ssm_param", side_effect=_fake_ssm)
+    def test_a_limit_error_goes_to_the_household_and_not_to_the_alerts(
+        self,
+        mock_ssm: MagicMock,
+        mock_fetch_email: MagicMock,
+        mock_parse: MagicMock,
+        mock_process: MagicMock,
+        mock_notify_limit: MagicMock,
+        mock_notify_detailed: MagicMock,
+        mock_tag: MagicMock,
+    ) -> None:
+        mock_parse.return_value = _make_parsed_email()
+
+        from corderohq.receipt_handler import _handle
+
+        result = _handle(_make_ses_event())
+
+        assert result["statusCode"] == 500
+        mock_notify_limit.assert_called_once_with("too large")
+        mock_notify_detailed.assert_not_called()
+        mock_tag.assert_called_once()
 
 
 class TestUtilities:

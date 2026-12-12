@@ -6,13 +6,21 @@ import pytest
 from botocore.exceptions import ClientError
 
 from corderohq.aws.s3 import (
+    LedgerConflictError,
+    LedgerSnapshot,
     _key_exists,
     _sanitize,
     delete_object,
     fetch_ledger,
+    fetch_ledger_snapshot,
     fetch_raw_email,
+    generate_presigned_upload,
+    is_raw_upload_key,
     list_receipt_keys,
+    promote_pending,
+    receipt_key_from_uri,
     store_ledger,
+    store_ledger_if_unchanged,
     store_receipt,
     tag_raw_email,
 )
@@ -161,3 +169,103 @@ def test_list_receipt_keys_handles_empty_bucket(mock_s3: MagicMock) -> None:
 def test_delete_object_calls_s3(mock_s3: MagicMock) -> None:
     delete_object("bucket", "receipts/2024/file.pdf")
     mock_s3.delete_object.assert_called_once_with(Bucket="bucket", Key="receipts/2024/file.pdf")
+
+
+def _client_error(code: str) -> ClientError:
+    return ClientError({"Error": {"Code": code, "Message": code}}, "PutObject")
+
+
+class TestConditionalLedgerWrites:
+    @patch("corderohq.aws.s3._S3_CLIENT")
+    def test_a_snapshot_has_the_csv_and_the_etag(self, mock_s3: MagicMock) -> None:
+        body = MagicMock()
+        body.read.return_value = b"Id\n1\n"
+        mock_s3.get_object.return_value = {"Body": body, "ETag": '"abc"'}
+
+        assert fetch_ledger_snapshot("bucket") == LedgerSnapshot(csv="Id\n1\n", etag='"abc"')
+
+    @patch("corderohq.aws.s3._S3_CLIENT")
+    def test_a_missing_ledger_has_no_etag(self, mock_s3: MagicMock) -> None:
+        mock_s3.get_object.side_effect = _client_error("NoSuchKey")
+
+        assert fetch_ledger_snapshot("bucket") == LedgerSnapshot(csv=None, etag=None)
+
+    @patch("corderohq.aws.s3._S3_CLIENT")
+    def test_a_write_over_a_ledger_sends_if_match(self, mock_s3: MagicMock) -> None:
+        mock_s3.put_object.return_value = {"ETag": '"new"'}
+
+        assert store_ledger_if_unchanged("bucket", "csv", '"old"') == '"new"'
+        assert mock_s3.put_object.call_args.kwargs["IfMatch"] == '"old"'
+        assert "IfNoneMatch" not in mock_s3.put_object.call_args.kwargs
+
+    @patch("corderohq.aws.s3._S3_CLIENT")
+    def test_the_first_ledger_write_sends_if_none_match(self, mock_s3: MagicMock) -> None:
+        mock_s3.put_object.return_value = {"ETag": '"new"'}
+
+        store_ledger_if_unchanged("bucket", "csv", None)
+
+        assert mock_s3.put_object.call_args.kwargs["IfNoneMatch"] == "*"
+        assert "IfMatch" not in mock_s3.put_object.call_args.kwargs
+
+    @pytest.mark.parametrize("code", ["PreconditionFailed", "ConditionalRequestConflict"])
+    @patch("corderohq.aws.s3._S3_CLIENT")
+    def test_a_lost_condition_raises_a_conflict(self, mock_s3: MagicMock, code: str) -> None:
+        mock_s3.put_object.side_effect = _client_error(code)
+
+        with pytest.raises(LedgerConflictError):
+            store_ledger_if_unchanged("bucket", "csv", '"old"')
+
+    @patch("corderohq.aws.s3._S3_CLIENT")
+    def test_another_error_is_not_a_conflict(self, mock_s3: MagicMock) -> None:
+        mock_s3.put_object.side_effect = _client_error("AccessDenied")
+
+        with pytest.raises(ClientError):
+            store_ledger_if_unchanged("bucket", "csv", '"old"')
+
+
+class TestKeys:
+    @pytest.mark.parametrize(
+        ("uri", "expected"),
+        [
+            ("s3://bucket/receipts/2025/a.pdf", "receipts/2025/a.pdf"),
+            ("s3://other/receipts/2025/a.pdf", None),
+            ("s3://bucket/ledger/hsa-receipts.csv", None),
+            ("s3://bucket/receipts/../ledger/hsa-receipts.csv", None),
+            ("", None),
+        ],
+    )
+    def test_receipt_key_from_uri(self, uri: str, expected: str | None) -> None:
+        assert receipt_key_from_uri("bucket", uri) == expected
+
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        [
+            ("raw-uploads/abc.pdf", True),
+            ("raw-uploads/../ledger/hsa-receipts.csv", False),
+            ("raw-uploads/a/b.pdf", False),
+            ("receipts/2025/a.pdf", False),
+        ],
+    )
+    def test_is_raw_upload_key(self, key: str, expected: bool) -> None:
+        assert is_raw_upload_key(key) is expected
+
+
+@patch("corderohq.aws.s3._S3_CLIENT")
+def test_a_presigned_upload_limits_the_size_and_the_type(mock_s3: MagicMock) -> None:
+    generate_presigned_upload("bucket", "raw-uploads/a.pdf", "application/pdf", 100)
+
+    kwargs = mock_s3.generate_presigned_post.call_args.kwargs
+    assert kwargs["Key"] == "raw-uploads/a.pdf"
+    assert ["content-length-range", 1, 100] in kwargs["Conditions"]
+    assert {"Content-Type": "application/pdf"} in kwargs["Conditions"]
+
+
+@patch("corderohq.aws.s3._key_exists", return_value=False)
+@patch("corderohq.aws.s3._S3_CLIENT")
+def test_promote_pending_copies_to_a_receipt_key(mock_s3: MagicMock, _mock_exists: MagicMock) -> None:
+    uri = promote_pending("bucket", "a" * 32, "2025-03-01", "Dr Smith", "Medical")
+
+    assert uri == "s3://bucket/receipts/2025/2025-03-01_Dr_Smith_Medical.pdf"
+    kwargs = mock_s3.copy_object.call_args.kwargs
+    assert kwargs["CopySource"] == {"Bucket": "bucket", "Key": f"pending/{'a' * 32}.pdf"}
+    mock_s3.delete_objects.assert_not_called()

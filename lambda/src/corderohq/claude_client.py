@@ -16,9 +16,13 @@ from anthropic.types import (
     TextBlockParam,
 )
 
+from corderohq.archiver.fields import UNKNOWN_PATIENT, Category
+from corderohq.archiver.images import prepare_image_for_claude
+from corderohq.archiver.limits import ReceiptLimitError
+
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """\
+_SYSTEM_PROMPT_TEMPLATE = """\
 You are an HSA (Health Savings Account) eligibility expert. Analyze the provided receipt \
 or statement and determine which expenses are HSA-eligible.
 
@@ -34,14 +38,14 @@ Respond with a JSON array of objects. Each object must contain exactly these fie
 - "description": string describing the item or service
 - "short_description": one or two words for a filename, e.g. "Medical", "Dental", "Vision", \
 "Pharmacy", or a drug name like "Tylenol". Use underscores between words.
-- "category": one of "Medical", "Dental", "Vision", "Pharmacy", or "Other"
+- "category": one of {categories}
 - "amount": number or null if not visible
 - "provider": string (provider or business name) or null if not visible
 - "service_date": string in YYYY-MM-DD format for when the medical service was performed, \
 or null if not determinable
 - "payment_date": string in YYYY-MM-DD format for when the payment was made, \
 or null if not determinable
-- "patient": one of "CHRIS", "JILLIAN", "KAYA", "MATEO", or "UNKNOWN" if the patient cannot be determined
+- "patient": one of {patients}, or "{unknown}" if the patient cannot be determined
 - "reasoning": string explaining your determination
 
 If the document contains only one transaction, still return a JSON array with one element.
@@ -49,6 +53,17 @@ If the document contains only one transaction, still return a JSON array with on
 If the page or document is empty, blank, or contains no transaction information, return an empty JSON array: []
 
 You MUST always respond with a valid JSON array. Respond ONLY with the JSON array, no other text."""
+
+
+def _system_prompt(patients: tuple[str, ...]) -> str:
+    """Build the system prompt. The patient names come from SSM, so they stay out of the repo."""
+    named = [p for p in patients if p != UNKNOWN_PATIENT]
+    return _SYSTEM_PROMPT_TEMPLATE.format(
+        categories=", ".join(f'"{c.value}"' for c in Category),
+        patients=", ".join(f'"{p}"' for p in named),
+        unknown=UNKNOWN_PATIENT,
+    )
+
 
 ImageMediaType = Literal["image/jpeg", "image/png", "image/gif", "image/webp"]
 IMAGE_CONTENT_TYPES: frozenset[str] = frozenset(get_args(ImageMediaType))
@@ -97,13 +112,18 @@ def _parse_json_response(text: str) -> list[dict[str, object]]:
     return parsed
 
 
-def check_hsa_eligibility(api_key: str, attachment_data: bytes, content_type: str) -> list[EligibilityResult]:
+def check_hsa_eligibility(
+    api_key: str, attachment_data: bytes, content_type: str, patients: tuple[str, ...]
+) -> list[EligibilityResult]:
     """Send a receipt to Claude and determine HSA eligibility.
 
     Returns a list of results — one per transaction found in the document.
-    Supports both images and PDFs.
+    Supports both images and PDFs. `patients` is the patient list from `parse_patients`.
     """
     client = anthropic.Anthropic(api_key=api_key)
+
+    if content_type in IMAGE_CONTENT_TYPES:
+        attachment_data, content_type = prepare_image_for_claude(attachment_data, content_type)
 
     data_b64 = base64.standard_b64encode(attachment_data).decode("ascii")
 
@@ -134,7 +154,7 @@ def check_hsa_eligibility(api_key: str, attachment_data: bytes, content_type: st
     response = client.messages.create(
         model="claude-haiku-4-5-20251001",
         max_tokens=8192,
-        system=SYSTEM_PROMPT,
+        system=_system_prompt(patients),
         messages=[{"role": "user", "content": [content_block, prompt]}],
     )
 
@@ -154,7 +174,7 @@ def check_hsa_eligibility(api_key: str, attachment_data: bytes, content_type: st
 
     if response.stop_reason == "max_tokens":
         logger.error("Claude response truncated (max_tokens reached)")
-        raise ValueError(
+        raise ReceiptLimitError(
             "Claude response was truncated — the document may contain too many transactions. "
             "Claude Haiku is unreliable when extracting this many transactions from a single "
             "receipt and cannot be trusted. Manual entry for this receipt is required."
