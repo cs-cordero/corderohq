@@ -108,15 +108,16 @@ def store_ledger_if_unchanged(bucket: str, ledger_data: str, etag: str | None) -
     `etag` None means that no ledger existed at the read. The write then succeeds only if no
     ledger exists yet. Raise `LedgerConflictError` if another write came first.
     """
-    condition: dict[str, str] = {"IfMatch": etag} if etag is not None else {"IfNoneMatch": "*"}
+    body = ledger_data.encode("utf-8")
     try:
-        response = _S3_CLIENT.put_object(
-            Bucket=bucket,
-            Key=_LEDGER_KEY,
-            Body=ledger_data.encode("utf-8"),
-            ContentType="text/csv",
-            **condition,
-        )
+        if etag is None:
+            response = _S3_CLIENT.put_object(
+                Bucket=bucket, Key=_LEDGER_KEY, Body=body, ContentType="text/csv", IfNoneMatch="*"
+            )
+        else:
+            response = _S3_CLIENT.put_object(
+                Bucket=bucket, Key=_LEDGER_KEY, Body=body, ContentType="text/csv", IfMatch=etag
+            )
     except ClientError as e:
         if e.response["Error"]["Code"] in _CONDITIONAL_WRITE_ERRORS:
             raise LedgerConflictError("The ledger changed after it was read") from e

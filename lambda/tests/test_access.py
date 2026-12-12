@@ -21,10 +21,18 @@ class TestUserGroups:
     def test_a_json_list_string(self) -> None:
         assert user_groups(_event_with_groups('["a", "b"]')) == {"a", "b"}
 
+    def test_the_http_api_list_string(self) -> None:
+        assert user_groups(_event_with_groups("[all-access-dev personal-finance-admin-dev]")) == frozenset(
+            {"all-access-dev", "personal-finance-admin-dev"}
+        )
+
+    def test_the_http_api_list_string_with_one_group(self) -> None:
+        assert user_groups(_event_with_groups("[all-access-dev]")) == frozenset({"all-access-dev"})
+
     def test_a_comma_separated_string(self) -> None:
         assert user_groups(_event_with_groups(" a , b ,")) == {"a", "b"}
 
-    @pytest.mark.parametrize("raw", ["", "   ", '["unclosed', '{"key": "value"}', 5])
+    @pytest.mark.parametrize("raw", ["", "   ", "[]", '["unclosed', '{"key": "value"}', 5])
     def test_a_claim_that_cannot_be_read_gives_no_groups(self, raw: object) -> None:
         assert user_groups(_event_with_groups(raw)) == frozenset()
 

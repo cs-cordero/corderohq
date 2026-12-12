@@ -3,80 +3,106 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as route53 from "aws-cdk-lib/aws-route53";
-import * as s3 from "aws-cdk-lib/aws-s3";
+import type * as s3 from "aws-cdk-lib/aws-s3";
 import * as ses from "aws-cdk-lib/aws-ses";
 import * as sesActions from "aws-cdk-lib/aws-ses-actions";
 import * as sns from "aws-cdk-lib/aws-sns";
 import type { Construct } from "constructs";
 import { addLambdaErrorAlarm } from "./alarms";
-import { HSA_DOMAIN } from "./constants";
+import type { Stage } from "./constants";
+import { hsaMailDomain } from "./constants";
 
 interface HsaReceiptsStackProps extends cdk.StackProps {
+    readonly stage: Stage;
+    readonly dataBucket: s3.IBucket;
+    readonly inboundRuleSet: ses.IReceiptRuleSet;
     readonly rootZone: route53.IHostedZone;
     readonly alertTopic: sns.ITopic;
 }
 
 /**
- * HSA receipt processing via email (SES inbound).
+ * The receipt processing of one stage. The receipt Lambda reads a receipt with Claude, makes the
+ * PDF/A, and writes to the ledger. Two paths call it: SES for an email, and the HSA API for a web
+ * upload.
+ *
+ * The SES rule goes into the shared rule set `corderohq-inbound` of PlatformStack. That rule set is
+ * active only after the cutover, so email to a stage works only after that.
+ *
+ * The prod mail domain keeps the SES identity that a person made by hand. Its MX and TXT records
+ * stay in the legacy stack until the cutover. The dev mail domain gets a new identity here.
  *
  * AWS resources:
- * - S3 bucket: hsa-receipts (versioned, lifecycle rules for raw-emails/)
- * - CloudWatch log group: /aws/lambda/hsa-receipt-archiver
- * - SNS topic: hsa-receipt-archiver-notifications (household results, both members read it)
- * - Lambda function: hsa-receipt-archiver (Python 3.13, Ghostscript bundled)
- * - CloudWatch alarm: hsa-receipt-archiver-errors → shared alert topic
- * - IAM policy: S3 read/write, SSM GetParameter, SNS Publish
- * - SES receipt rule set: hsa-receipt-archiver
- * - SES receipt rule: receipts@hsa.corderohq.com → S3 + Lambda
- * - Route 53 MX record: hsa.corderohq.com → inbound-smtp.us-east-1.amazonaws.com
- * - Route 53 TXT record: _amazonses.hsa.corderohq.com (SES domain verification)
+ * - SNS topic: hsa-notifications-{stage} (household results; the family subscribes by email)
+ * - CloudWatch log group: /aws/lambda/hsa-receipt-archiver-{stage}
+ * - Lambda function: hsa-receipt-archiver-{stage} (Python 3.13, Ghostscript bundled)
+ * - IAM policy: S3 read/write on the data bucket, SSM GetParameter on /hsa/{stage}/*, SNS Publish on
+ *   the household topic and the alert topic
+ * - CloudWatch alarm (prod stage only): hsa-receipt-archiver-prod-errors → shared alert topic
+ * - SES receipt rule: hsa-receipts-{stage} in corderohq-inbound (receipts@{stage mail domain} → S3
+ *   raw-emails/ + Lambda)
+ * - S3 bucket policy statement (in the data stack): SES may write to raw-emails/
+ * - Lambda permission: SES may invoke the receipt Lambda
+ * - SES email identity (dev stage only): dev.hsa.corderohq.com (Easy DKIM)
+ * - Route 53 CNAME records (dev stage only): the three DKIM records of dev.hsa.corderohq.com
+ * - Route 53 MX record (dev stage only): dev.hsa.corderohq.com → inbound-smtp.us-east-1.amazonaws.com
  */
 export class HsaReceiptsStack extends cdk.Stack {
-    readonly bucket: s3.Bucket;
     readonly handler: lambda.Function;
 
     constructor(scope: Construct, id: string, props: HsaReceiptsStackProps) {
         super(scope, id, props);
 
-        cdk.Tags.of(this).add("project", "hsa-receipt-archiver");
+        const { stage, dataBucket } = props;
 
-        // S3 Bucket
-        this.bucket = new s3.Bucket(this, "ReceiptsBucket", {
-            bucketName: `hsa-receipts-${this.account}-${this.region}`,
-            blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-            encryption: s3.BucketEncryption.S3_MANAGED,
-            versioned: true,
-            removalPolicy: cdk.RemovalPolicy.RETAIN,
-            lifecycleRules: [
-                {
-                    prefix: "raw-emails/",
-                    tagFilters: { status: "processed" },
-                    expiration: cdk.Duration.days(7),
-                },
-                {
-                    prefix: "raw-emails/",
-                    expiration: cdk.Duration.days(30),
-                },
+        cdk.Tags.of(this).add("project", "hsa");
+        cdk.Tags.of(this).add("stage", stage);
+
+        // The messages that a household member reads: the receipt stored, the receipt not
+        // eligible, and the receipt not accepted. Everything that needs a developer goes to the
+        // shared alert topic.
+        const notificationTopic = new sns.Topic(this, "NotificationTopic", {
+            topicName: `hsa-notifications-${stage}`,
+        });
+
+        this.handler = this.createLambda(props, notificationTopic);
+
+        // Alarms for the prod stage only. The dev Lambda fails often during development, and an
+        // alarm on dev would make noise and hide a real one.
+        if (stage === "prod") {
+            addLambdaErrorAlarm(this, "ReceiptArchiverErrorAlarm", this.handler, props.alertTopic);
+        }
+
+        new ses.ReceiptRule(this, "ReceiptRule", {
+            ruleSet: props.inboundRuleSet,
+            receiptRuleName: `hsa-receipts-${stage}`,
+            recipients: [`receipts@${hsaMailDomain(stage)}`],
+            actions: [
+                new sesActions.S3({
+                    bucket: dataBucket,
+                    objectKeyPrefix: "raw-emails/",
+                }),
+                new sesActions.Lambda({
+                    function: this.handler,
+                }),
             ],
         });
 
-        // CloudWatch Log Group
+        if (stage === "dev") {
+            this.createDevMailDomain(props.rootZone, stage);
+        }
+    }
+
+    private createLambda(props: HsaReceiptsStackProps, notificationTopic: sns.Topic): lambda.Function {
+        const { stage, dataBucket } = props;
+
         const logGroup = new logs.LogGroup(this, "LambdaLogGroup", {
-            logGroupName: "/aws/lambda/hsa-receipt-archiver",
+            logGroupName: `/aws/lambda/hsa-receipt-archiver-${stage}`,
             retention: logs.RetentionDays.ONE_MONTH,
             removalPolicy: cdk.RemovalPolicy.DESTROY,
         });
 
-        // SNS Notification Topic. It carries the messages that a household member reads: the
-        // receipt archived, the receipt not eligible, and the attachment the app cannot read.
-        // Everything that needs a developer goes to the shared alert topic instead.
-        const notificationTopic = new sns.Topic(this, "NotificationTopic", {
-            topicName: "hsa-receipt-archiver-notifications",
-        });
-
-        // Lambda Function
-        this.handler = new lambda.Function(this, "ReceiptArchiver", {
-            functionName: "hsa-receipt-archiver",
+        const handler = new lambda.Function(this, "ReceiptArchiver", {
+            functionName: `hsa-receipt-archiver-${stage}`,
             runtime: lambda.Runtime.PYTHON_3_13,
             handler: "corderohq.receipt_handler.process_receipt",
             code: lambda.Code.fromAsset("../lambda", {
@@ -107,23 +133,18 @@ export class HsaReceiptsStack extends cdk.Stack {
             // in place of the runtime library, and the import of `ssl` then fails. `pdf.py`
             // sets both variables on the Ghostscript subprocess instead.
             environment: {
-                BUCKET_NAME: this.bucket.bucketName,
+                BUCKET_NAME: dataBucket.bucketName,
                 SNS_TOPIC_ARN: notificationTopic.topicArn,
                 SNS_ALERT_TOPIC_ARN: props.alertTopic.topicArn,
-                SSM_API_KEY_PARAM: "/hsa-receipt-archiver/anthropic-api-key",
-                SSM_ALLOWED_SENDERS_PARAM: "/hsa-receipt-archiver/allowed-senders",
+                SSM_API_KEY_PARAM: `/hsa/${stage}/anthropic-api-key`,
+                SSM_ALLOWED_SENDERS_PARAM: `/hsa/${stage}/allowed-senders`,
+                SSM_PATIENTS_PARAM: `/hsa/${stage}/patients`,
             },
         });
 
-        // The notify_* calls in the handler cannot report a failure that stops the handler
-        // itself, such as an import error or a timeout. This alarm runs in CloudWatch, so it
-        // reports those failures.
-        addLambdaErrorAlarm(this, "ReceiptArchiverErrorAlarm", this.handler, props.alertTopic);
+        dataBucket.grantReadWrite(handler);
 
-        // IAM Permissions
-        this.bucket.grantReadWrite(this.handler);
-
-        this.handler.addToRolePolicy(
+        handler.addToRolePolicy(
             new iam.PolicyStatement({
                 actions: ["ssm:GetParameter"],
                 resources: [
@@ -131,7 +152,7 @@ export class HsaReceiptsStack extends cdk.Stack {
                         {
                             service: "ssm",
                             resource: "parameter",
-                            resourceName: "hsa-receipt-archiver/*",
+                            resourceName: `hsa/${stage}/*`,
                         },
                         this,
                     ),
@@ -139,45 +160,48 @@ export class HsaReceiptsStack extends cdk.Stack {
             }),
         );
 
-        notificationTopic.grantPublish(this.handler);
-        props.alertTopic.grantPublish(this.handler);
+        notificationTopic.grantPublish(handler);
+        props.alertTopic.grantPublish(handler);
 
-        // SES Receipt Rule Set + Rule
-        const ruleSet = new ses.ReceiptRuleSet(this, "ReceiptRuleSet", {
-            receiptRuleSetName: "hsa-receipt-archiver",
-        });
-
-        ruleSet.addRule("ReceiptRule", {
-            recipients: [`receipts@${HSA_DOMAIN}`],
-            actions: [
-                new sesActions.S3({
-                    bucket: this.bucket,
-                    objectKeyPrefix: "raw-emails/",
-                }),
-                new sesActions.Lambda({
-                    function: this.handler,
-                }),
-            ],
-        });
-
-        this.createDnsRecords(props.rootZone);
+        return handler;
     }
 
-    private createDnsRecords(rootZone: route53.IHostedZone): void {
-        // The SES MX record in Route 53. The record name is explicit, because the zone is now
-        // corderohq.com. Without it, the record would go to the zone apex. SES would then take
-        // corderohq.com, and it would write over the mail records there.
-        new route53.MxRecord(this, "SesMxRecord", {
-            zone: rootZone,
-            recordName: HSA_DOMAIN,
-            values: [{ priority: 10, hostName: "inbound-smtp.us-east-1.amazonaws.com" }],
+    /**
+     * The SES identity and the DNS records of the dev mail domain. SES receives mail only for a
+     * verified domain. Easy DKIM verifies it through the three CNAME records.
+     *
+     * `Identity.publicHostedZone()` would verify the zone name, corderohq.com, and not the
+     * subdomain. So the identity takes the domain name, and the records are made here. The record
+     * names from SES are tokens with the full name, so the L1 record set takes them as they are.
+     */
+    private createDevMailDomain(rootZone: route53.IHostedZone, stage: Stage): void {
+        const mailDomain = hsaMailDomain(stage);
+
+        const identity = new ses.EmailIdentity(this, "MailIdentity", {
+            identity: ses.Identity.domain(mailDomain),
         });
 
-        // SES domain verification TXT record
-        new route53.TxtRecord(this, "SesTxtRecord", {
+        const dkimRecords = [
+            { id: "DkimRecord1", name: identity.dkimDnsTokenName1, value: identity.dkimDnsTokenValue1 },
+            { id: "DkimRecord2", name: identity.dkimDnsTokenName2, value: identity.dkimDnsTokenValue2 },
+            { id: "DkimRecord3", name: identity.dkimDnsTokenName3, value: identity.dkimDnsTokenValue3 },
+        ];
+        for (const record of dkimRecords) {
+            new route53.CfnRecordSet(this, record.id, {
+                hostedZoneId: rootZone.hostedZoneId,
+                name: record.name,
+                type: "CNAME",
+                resourceRecords: [record.value],
+                ttl: "1800",
+            });
+        }
+
+        // The record name is explicit. Without it, the record would go to the zone apex, and SES
+        // would take the mail of corderohq.com.
+        new route53.MxRecord(this, "SesMxRecord", {
             zone: rootZone,
-            recordName: `_amazonses.${HSA_DOMAIN}`,
-            values: ["YonxACp7We9tgvwNDh9cZQtqb5HkmUuxn0NGRnWIRqk="],
+            recordName: mailDomain,
+            values: [{ priority: 10, hostName: `inbound-smtp.${this.region}.amazonaws.com` }],
         });
     }
 }
