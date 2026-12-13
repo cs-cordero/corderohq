@@ -1,4 +1,4 @@
-"""Shared test fixtures for HSA receipt archiver tests."""
+"""Shared test fixtures for the HSA receipt tests."""
 
 import os
 from collections.abc import Callable
@@ -14,7 +14,7 @@ os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 os.environ.setdefault("SNS_TOPIC_ARN", "arn:aws:sns:us-east-1:123456789012:test-topic")
 os.environ.setdefault("SNS_ALERT_TOPIC_ARN", "arn:aws:sns:us-east-1:123456789012:test-alerts")
 
-from corderohq.archiver.ledger import LedgerEntry
+from corderohq.hsa.ledger import LedgerEntry
 
 
 @pytest.fixture

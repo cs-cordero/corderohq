@@ -8,8 +8,8 @@ import pytest
 
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 
-from corderohq.archiver.ledger import LEDGER_HEADERS
-from corderohq.archiver.ledger_rows import LedgerRow, RowRules, parse_ledger, render_ledger
+from corderohq.hsa.ledger import LEDGER_HEADERS
+from corderohq.hsa.ledger_rows import LedgerRow, RowRules, parse_ledger, render_ledger
 
 
 def _load_script() -> ModuleType:

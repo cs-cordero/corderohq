@@ -1,4 +1,4 @@
-"""Tests for archiver.processor module."""
+"""Tests for the hsa.processor module."""
 
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -7,9 +7,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from corderohq.archiver.limits import MAX_RECEIPT_BYTES, ReceiptLimitError, ReceiptTooLargeError
-from corderohq.archiver.processor import ProcessingResult, analyze_for_review, process_attachment, store_only
 from corderohq.claude_client import EligibilityResult
+from corderohq.hsa.limits import MAX_RECEIPT_BYTES, ReceiptLimitError, ReceiptTooLargeError
+from corderohq.hsa.processor import ProcessingResult, analyze_for_review, process_attachment, store_only
 
 _PATIENTS = ("ALEX", "SAM", "UNKNOWN")
 
@@ -44,12 +44,12 @@ class _Mocks:
 @pytest.fixture
 def mocks() -> Iterator[_Mocks]:
     with (
-        patch("corderohq.archiver.processor.check_hsa_eligibility") as check,
-        patch("corderohq.archiver.processor.convert_to_pdfa", return_value=b"pdf") as convert,
-        patch("corderohq.archiver.processor.store_receipt", return_value="s3://b/receipts/2025/r.pdf") as store,
-        patch("corderohq.archiver.processor.append_ledger_entries") as append,
-        patch("corderohq.archiver.processor.store_pending") as pending,
-        patch("corderohq.archiver.processor.get_page_count", return_value=1) as pages,
+        patch("corderohq.hsa.processor.check_hsa_eligibility") as check,
+        patch("corderohq.hsa.processor.convert_to_pdfa", return_value=b"pdf") as convert,
+        patch("corderohq.hsa.processor.store_receipt", return_value="s3://b/receipts/2025/r.pdf") as store,
+        patch("corderohq.hsa.processor.append_ledger_entries") as append,
+        patch("corderohq.hsa.processor.store_pending") as pending,
+        patch("corderohq.hsa.processor.get_page_count", return_value=1) as pages,
     ):
         check.return_value = [_make_eligibility_result()]
         yield _Mocks(check, convert, store, append, pending, pages)

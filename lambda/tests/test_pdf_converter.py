@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from corderohq.archiver.pdf import convert_to_pdfa
+from corderohq.hsa.pdf import convert_to_pdfa
 
 
 def _successful_run() -> MagicMock:
@@ -14,12 +14,12 @@ def _successful_run() -> MagicMock:
     return result
 
 
-@patch("corderohq.archiver.pdf.subprocess.run", return_value=_successful_run())
+@patch("corderohq.hsa.pdf.subprocess.run", return_value=_successful_run())
 def test_pdf_input_skips_pillow(mock_run: MagicMock, tmp_path: MagicMock) -> None:
     output_pdf = b"converted-pdf-output"
 
     with (
-        patch("corderohq.archiver.pdf.Image") as mock_image_mod,
+        patch("corderohq.hsa.pdf.Image") as mock_image_mod,
         patch("pathlib.Path.read_bytes", return_value=output_pdf),
         patch("pathlib.Path.write_bytes"),
     ):
@@ -30,8 +30,8 @@ def test_pdf_input_skips_pillow(mock_run: MagicMock, tmp_path: MagicMock) -> Non
     assert result == output_pdf
 
 
-@patch("corderohq.archiver.pdf.subprocess.run", return_value=_successful_run())
-@patch("corderohq.archiver.pdf.Image")
+@patch("corderohq.hsa.pdf.subprocess.run", return_value=_successful_run())
+@patch("corderohq.hsa.pdf.Image")
 def test_jpeg_input_uses_pillow_then_ghostscript(mock_image_mod: MagicMock, mock_run: MagicMock) -> None:
     mock_img = MagicMock()
     mock_image_mod.open.return_value = mock_img
@@ -51,7 +51,7 @@ def test_jpeg_input_uses_pillow_then_ghostscript(mock_image_mod: MagicMock, mock
     assert result == output_pdf
 
 
-@patch("corderohq.archiver.pdf.subprocess.run", return_value=_successful_run())
+@patch("corderohq.hsa.pdf.subprocess.run", return_value=_successful_run())
 def test_ghostscript_called_with_correct_args(mock_run: MagicMock) -> None:
     with (
         patch("pathlib.Path.read_bytes", return_value=b"output"),
@@ -67,7 +67,7 @@ def test_ghostscript_called_with_correct_args(mock_run: MagicMock) -> None:
     assert mock_run.call_args[1]["capture_output"] is True
 
 
-@patch("corderohq.archiver.pdf.subprocess.run", return_value=_successful_run())
+@patch("corderohq.hsa.pdf.subprocess.run", return_value=_successful_run())
 def test_ghostscript_library_path_stays_in_the_subprocess(mock_run: MagicMock) -> None:
     # The Lambda process must keep the runtime OpenSSL. Only Ghostscript gets the
     # bundled libraries, so the Python `ssl` module still imports.
@@ -83,8 +83,8 @@ def test_ghostscript_library_path_stays_in_the_subprocess(mock_run: MagicMock) -
     assert gs_env["PATH"] == os.environ["PATH"]
 
 
-@patch("corderohq.archiver.pdf.subprocess.run", return_value=_successful_run())
-@patch("corderohq.archiver.pdf.Image")
+@patch("corderohq.hsa.pdf.subprocess.run", return_value=_successful_run())
+@patch("corderohq.hsa.pdf.Image")
 def test_png_input_uses_pillow(mock_image_mod: MagicMock, mock_run: MagicMock) -> None:
     mock_image_mod.open.return_value = MagicMock()
 
@@ -97,7 +97,7 @@ def test_png_input_uses_pillow(mock_image_mod: MagicMock, mock_run: MagicMock) -
     mock_image_mod.open.assert_called_once()
 
 
-@patch("corderohq.archiver.pdf.subprocess.run")
+@patch("corderohq.hsa.pdf.subprocess.run")
 def test_ghostscript_failure_raises_with_stderr(mock_run: MagicMock) -> None:
     mock_result = MagicMock()
     mock_result.returncode = 1

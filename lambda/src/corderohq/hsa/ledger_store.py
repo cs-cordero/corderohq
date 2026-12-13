@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import logging
 
-from corderohq.archiver.ledger import LedgerEntry, add_ledger_entry
 from corderohq.aws.s3 import LedgerConflictError, fetch_ledger_snapshot, store_ledger_if_unchanged
+from corderohq.hsa.ledger import LedgerEntry, add_ledger_entry
 
 LOGGER = logging.getLogger(__name__)
 

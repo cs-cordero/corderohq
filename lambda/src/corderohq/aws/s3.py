@@ -80,17 +80,6 @@ def receipt_key_from_uri(bucket: str, uri: str) -> str | None:
     return key
 
 
-def fetch_ledger(bucket: str) -> str | None:
-    """Get the CSV ledger from S3. Return None if no ledger exists yet."""
-    try:
-        response = _S3_CLIENT.get_object(Bucket=bucket, Key=_LEDGER_KEY)
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "NoSuchKey":
-            return None
-        raise
-    return response["Body"].read().decode("utf-8")
-
-
 def fetch_ledger_snapshot(bucket: str) -> LedgerSnapshot:
     """Get the CSV ledger and its ETag. A later conditional write uses the ETag."""
     try:
@@ -123,21 +112,6 @@ def store_ledger_if_unchanged(bucket: str, ledger_data: str, etag: str | None) -
             raise LedgerConflictError("The ledger changed after it was read") from e
         raise
     return response["ETag"]
-
-
-def store_ledger(bucket: str, ledger_data: str) -> None:
-    """Upload the updated CSV ledger to S3."""
-    _S3_CLIENT.put_object(
-        Bucket=bucket,
-        Key=_LEDGER_KEY,
-        Body=ledger_data.encode("utf-8"),
-        ContentType="text/csv",
-    )
-
-
-def store_upload(bucket: str, key: str, data: bytes, content_type: str) -> None:
-    """Put an uploaded file in S3, under raw-uploads/."""
-    _S3_CLIENT.put_object(Bucket=bucket, Key=key, Body=data, ContentType=content_type)
 
 
 def fetch_upload(bucket: str, key: str) -> bytes:

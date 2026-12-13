@@ -146,7 +146,7 @@ export class PlatformStack extends cdk.Stack {
      * One certificate for every hostname across every app.
      *
      * A wildcard covers exactly one label, so each level that carries a hostname needs its own
-     * entry: `*.corderohq.com` reaches hsa/auth/finance, `*.hsa.corderohq.com` reaches api.hsa,
+     * entry: `*.corderohq.com` reaches hsa/auth/finance, `*.hsa.corderohq.com` reaches dev.hsa,
      * and `*.finance.corderohq.com` reaches dev.finance. auth.corderohq.com is listed explicitly
      * even though the apex wildcard already matches it — Cognito is the fussiest consumer and the
      * one whose failure locks every app out, so it does not rely on wildcard matching.

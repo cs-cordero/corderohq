@@ -19,9 +19,9 @@ os.environ.setdefault("COGNITO_CLIENT_ID", "test-client")
 os.environ.setdefault("COGNITO_HOSTED_ORIGIN", "https://auth.example.com")
 
 from corderohq import hsa_api_handler
-from corderohq.archiver.ledger_rows import LedgerRow, render_ledger
-from corderohq.archiver.limits import MAX_RECEIPT_BYTES
 from corderohq.aws.s3 import LedgerConflictError, LedgerSnapshot
+from corderohq.hsa.ledger_rows import LedgerRow, render_ledger
+from corderohq.hsa.limits import MAX_RECEIPT_BYTES
 
 _UPLOAD_ID = "a" * 32
 

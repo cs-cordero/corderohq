@@ -4,13 +4,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from corderohq.archiver.ledger import LedgerEntry
-from corderohq.archiver.ledger_store import append_ledger_entries
 from corderohq.aws.s3 import LedgerConflictError, LedgerSnapshot
+from corderohq.hsa.ledger import LedgerEntry
+from corderohq.hsa.ledger_store import append_ledger_entries
 
 
-@patch("corderohq.archiver.ledger_store.store_ledger_if_unchanged")
-@patch("corderohq.archiver.ledger_store.fetch_ledger_snapshot")
+@patch("corderohq.hsa.ledger_store.store_ledger_if_unchanged")
+@patch("corderohq.hsa.ledger_store.fetch_ledger_snapshot")
 def test_the_write_uses_the_etag_of_the_read(
     mock_fetch: MagicMock, mock_store: MagicMock, sample_ledger_entry: LedgerEntry
 ) -> None:
@@ -23,8 +23,8 @@ def test_the_write_uses_the_etag_of_the_read(
     assert csv_text.count("\n") == 3  # The header and two rows.
 
 
-@patch("corderohq.archiver.ledger_store.store_ledger_if_unchanged")
-@patch("corderohq.archiver.ledger_store.fetch_ledger_snapshot")
+@patch("corderohq.hsa.ledger_store.store_ledger_if_unchanged")
+@patch("corderohq.hsa.ledger_store.fetch_ledger_snapshot")
 def test_a_conflict_reads_the_ledger_again(
     mock_fetch: MagicMock, mock_store: MagicMock, sample_ledger_entry: LedgerEntry
 ) -> None:
@@ -37,8 +37,8 @@ def test_a_conflict_reads_the_ledger_again(
     assert mock_store.call_args.args[2] == '"v2"'
 
 
-@patch("corderohq.archiver.ledger_store.store_ledger_if_unchanged", side_effect=LedgerConflictError())
-@patch("corderohq.archiver.ledger_store.fetch_ledger_snapshot", return_value=LedgerSnapshot(csv=None, etag=None))
+@patch("corderohq.hsa.ledger_store.store_ledger_if_unchanged", side_effect=LedgerConflictError())
+@patch("corderohq.hsa.ledger_store.fetch_ledger_snapshot", return_value=LedgerSnapshot(csv=None, etag=None))
 def test_too_many_conflicts_raise(
     mock_fetch: MagicMock, mock_store: MagicMock, sample_ledger_entry: LedgerEntry
 ) -> None:
@@ -47,7 +47,7 @@ def test_too_many_conflicts_raise(
     assert mock_store.call_count == 5
 
 
-@patch("corderohq.archiver.ledger_store.fetch_ledger_snapshot")
+@patch("corderohq.hsa.ledger_store.fetch_ledger_snapshot")
 def test_no_entries_means_no_write(mock_fetch: MagicMock) -> None:
     append_ledger_entries("bucket", [])
     mock_fetch.assert_not_called()

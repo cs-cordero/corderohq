@@ -7,10 +7,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from corderohq.archiver.ledger import LedgerEntry
-from corderohq.archiver.limits import ReceiptLimitError
-from corderohq.archiver.processor import ProcessingResult, RejectionDetail, ReviewResult
 from corderohq.aws.ses import Attachment, ParsedEmail
+from corderohq.hsa.ledger import LedgerEntry
+from corderohq.hsa.limits import ReceiptLimitError
+from corderohq.hsa.processor import ProcessingResult, RejectionDetail, ReviewResult
 
 ENV_VARS = {
     "BUCKET_NAME": "test-bucket",

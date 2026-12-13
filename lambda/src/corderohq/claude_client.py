@@ -16,9 +16,9 @@ from anthropic.types import (
     TextBlockParam,
 )
 
-from corderohq.archiver.fields import UNKNOWN_PATIENT, Category
-from corderohq.archiver.images import prepare_image_for_claude
-from corderohq.archiver.limits import ReceiptLimitError
+from corderohq.hsa.fields import UNKNOWN_PATIENT, Category
+from corderohq.hsa.images import prepare_image_for_claude
+from corderohq.hsa.limits import ReceiptLimitError
 
 logger = logging.getLogger(__name__)
 

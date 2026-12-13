@@ -2,7 +2,6 @@
 
 from unittest.mock import MagicMock, patch
 
-from corderohq.archiver.ledger import LedgerEntry
 from corderohq.aws.sns import (
     ALERT_TOPIC_ARN,
     notify_detailed_failure,
@@ -10,6 +9,7 @@ from corderohq.aws.sns import (
     notify_rejection,
     notify_success,
 )
+from corderohq.hsa.ledger import LedgerEntry
 
 
 @patch("corderohq.aws.sns._SNS_CLIENT")

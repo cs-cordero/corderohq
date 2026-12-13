@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-from corderohq.archiver.ledger import create_empty_ledger
-from corderohq.archiver.ledger_rows import (
+from corderohq.hsa.ledger import create_empty_ledger
+from corderohq.hsa.ledger_rows import (
     LedgerRow,
     LedgerValidationError,
     RowRules,

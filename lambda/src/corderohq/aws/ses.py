@@ -6,7 +6,7 @@ import html
 import re
 from dataclasses import dataclass
 
-from corderohq.archiver.limits import RECEIPT_CONTENT_TYPES
+from corderohq.hsa.limits import RECEIPT_CONTENT_TYPES
 
 # A mail client can send the body as plain text, as HTML, or as both. Read every form, because
 # the body carries the FORCE_STORE flag. An HTML-only email left the body empty before.

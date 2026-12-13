@@ -5,8 +5,8 @@ import io
 import pytest
 from PIL import Image
 
-from corderohq.archiver.fields import parse_patients
-from corderohq.archiver.images import prepare_image_for_claude
+from corderohq.hsa.fields import parse_patients
+from corderohq.hsa.images import prepare_image_for_claude
 
 
 class TestParsePatients:

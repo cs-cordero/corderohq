@@ -70,27 +70,25 @@ npx cdk deploy Hsa-dev-WebStack --exclusively
     Do this before you deploy anything else. The shared ACM certificate validates through DNS
     against this zone, so AWS cannot issue it until the delegation is live.
 
-2. **Put the Anthropic API key in SSM Parameter Store:**
+2. **Put the HSA parameters of each stage in SSM Parameter Store.** Use `dev` or `prod` for
+   `STAGE`. The patient names are in capitals, separated by commas. Dev gets false names, because
+   real names never go to dev:
     ```bash
-    aws ssm put-parameter \
-        --name /hsa-receipt-archiver/anthropic-api-key \
-        --value "sk-ant-..." \
-        --type SecureString
+    aws ssm put-parameter --name /hsa/STAGE/anthropic-api-key --value "sk-ant-..." --type SecureString
+    aws ssm put-parameter --name /hsa/STAGE/allowed-senders --value "you@example.com" --type SecureString
+    aws ssm put-parameter --name /hsa/STAGE/patients --value "NAME1,NAME2" --type SecureString
     ```
 
-3. **Set the allowed sender list.** Separate each address with a comma:
+3. **Fill the dev bucket with false data,** after the deploy of the dev HSA stacks:
     ```bash
-    aws ssm put-parameter \
-        --name /hsa-receipt-archiver/allowed-senders \
-        --value "you@example.com" \
-        --type String
+    cd lambda && uv run python scripts/reset_hsa_dev.py --confirm
     ```
 
 4. **Subscribe to the two SNS topics, to get the notifications by email.** The topics split by
    reader. Subscribe each person to the topic they can act on.
 
     ```bash
-    # hsa-receipt-archiver-notifications — receipt archived, not eligible, or unreadable.
+    # hsa-notifications-prod — receipt archived, not eligible, not accepted, or unreadable.
     # Plain words, no developer necessary. Subscribe every household member.
     aws sns subscribe \
         --topic-arn <notification-topic-arn> \
@@ -108,8 +106,11 @@ npx cdk deploy Hsa-dev-WebStack --exclusively
     Find each topic ARN in the AWS Console under SNS, or in the output of `cdk deploy`. Each
     subscription sends a confirmation email. Click the link, or the topic stays silent.
 
-5. **Make the SES receipt rule set active.** The CDK makes the rule set, but SES does not let the
-   CDK activate it. Do this by hand in the AWS Console, under SES > Email Receiving > Rule Sets.
+5. **Make the SES receipt rule set `corderohq-inbound` active.** The CDK makes the rule set, but SES
+   does not let the CDK activate it. Do this one time:
+    ```bash
+    aws ses set-active-receipt-rule-set --rule-set-name corderohq-inbound
+    ```
 
 6. **Make a Cognito user.** The user pool does not permit self-signup, so make each user in the
    AWS Console or with the CLI:
@@ -151,38 +152,44 @@ npx cdk deploy Hsa-dev-WebStack --exclusively
     ```
     The name shows after the next sign-in, because Cognito writes the claims into the token then.
 
+7. **Give the user access.** The groups decide what the user can open. `all-access-STAGE` opens
+   every app of the stage, and `personal-finance-admin-STAGE` gives the finance admin rights:
+    ```bash
+    aws cognito-idp admin-add-user-to-group --user-pool-id <pool-id> --username <username> \
+        --group-name all-access-prod
+    ```
+    Use the `Username` of the user, from `aws cognito-idp list-users`. The change takes effect at
+    the next token refresh.
+
 ## How to use the web UI
 
 Open your domain in a browser. On the first visit, the app sends you to the sign-in page.
 
-### The ledger editor
+### The HSA app
 
-The home page shows the receipt ledger in a grid, in the style of a spreadsheet. AG Grid draws it.
-You can:
+Open `hsa.corderohq.com`, or `dev.hsa.corderohq.com` for dev. One sign-in covers every site of a
+stage, and the CorderoHQ brand at the top of the sidebar switches between the apps.
 
-- Change any cell directly
-- Add a row
-- Delete the rows you select
-- Save your changes back to S3
+- **Ledger.** The receipt ledger as a table. Sort by a column, filter each column, or search.
+  Change a cell, add a row, or delete the rows you select. The save bar counts the changes, and
+  "Save" sends them together. A cell with a problem has an orange outline, and Save stays off. If
+  someone else saved after you loaded the page, the save is refused: discard, reload, and edit
+  again. "Download CSV" saves the ledger with the date and time in the file name.
+- **Upload Receipt.** Drop or choose a file — a PDF, a JPEG, a PNG, a GIF, or a WebP, up to 10 MB —
+  and click "Upload & analyze". Claude reads it, and the page shows the entries that it found.
+  Edit or remove them, then click Save to add them to the ledger. "Force store" goes past the
+  eligibility check. "Store only" archives the receipt with no analysis and no ledger row.
+- **Drift Detector.** "Run detection" lists the receipts in S3 that no row points to, and the rows
+  whose receipt is missing. You can view or delete an orphaned receipt.
 
-The "Unsaved changes" mark appears when you have local changes that you did not save.
-
-### How to upload a receipt
-
-Click "Upload" in the navigation bar. Choose a receipt file — a PDF, a JPEG, a PNG, a GIF, or a
-WebP — and then click "Upload & Analyze". The app then:
-
-- Sends the receipt to Claude, which decides if it is eligible
-- Shows the entries it found, in a table
-- Shows each rejection, with the reason
-
-Select "Force store" to go past the eligibility check. This helps when Claude rejects a good
-receipt.
+On a phone, the Ledger shows one card for each row, with Edit.
 
 ## How to send a receipt by email
 
-Send an image or a PDF as an attachment, to your SES address. The app reads it, and then sends you
-an SNS notification with the result.
+Send an image or a PDF as an attachment to `receipts@hsa.corderohq.com`, or to
+`receipts@dev.hsa.corderohq.com` for dev. The sender must be in the allowed senders of the stage.
+The app reads the receipt, adds the rows to the ledger, and sends an SNS notification with the
+result.
 
 To store a receipt that Claude rejects, send the email again with `FORCE_STORE` in the body.
 
@@ -327,8 +334,8 @@ values that you saved, and the script deletes them too.
 ### How to read the Lambda logs
 
 ```bash
-aws logs tail /aws/lambda/hsa-receipt-archiver --follow
-aws logs tail /aws/lambda/hsa-web-handler --follow
+aws logs tail /aws/lambda/hsa-receipt-archiver-prod --follow   # email and the upload analysis
+aws logs tail /aws/lambda/hsa-api-handler-prod --follow        # the HSA API
 ```
 
 ### How to change an SSM parameter
@@ -336,14 +343,14 @@ aws logs tail /aws/lambda/hsa-web-handler --follow
 ```bash
 # Change the allowed senders
 aws ssm put-parameter \
-    --name /hsa-receipt-archiver/allowed-senders \
+    --name /hsa/prod/allowed-senders \
     --value "user1@example.com,user2@example.com" \
-    --type String \
+    --type SecureString \
     --overwrite
 
 # Replace the API key
 aws ssm put-parameter \
-    --name /hsa-receipt-archiver/anthropic-api-key \
+    --name /hsa/prod/anthropic-api-key \
     --value "sk-ant-new-key" \
     --type SecureString \
     --overwrite
@@ -356,6 +363,7 @@ on the Lambda. You can add a variable that does nothing, and then remove it.
 ### S3 tasks
 
 ```bash
+# The prod bucket is corderohq-hsa-receipts-prod-ACCOUNT-us-east-1.
 # Get the ledger
 aws s3 cp s3://BUCKET/ledger/hsa-receipts.csv ./hsa-receipts.csv
 

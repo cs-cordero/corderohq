@@ -5,9 +5,6 @@ import logging
 from email.utils import parseaddr
 from typing import Any
 
-from corderohq.archiver.fields import parse_patients
-from corderohq.archiver.limits import RECEIPT_CONTENT_TYPES, ReceiptLimitError
-from corderohq.archiver.processor import ProcessingResult, analyze_for_review, process_attachment, store_only
 from corderohq.aws.s3 import fetch_raw_email, fetch_upload, is_raw_upload_key, tag_raw_email
 from corderohq.aws.ses import parse_ses_email
 from corderohq.aws.sns import (
@@ -18,6 +15,9 @@ from corderohq.aws.sns import (
     notify_success,
 )
 from corderohq.aws.ssm import get_ssm_param
+from corderohq.hsa.fields import parse_patients
+from corderohq.hsa.limits import RECEIPT_CONTENT_TYPES, ReceiptLimitError
+from corderohq.hsa.processor import ProcessingResult, analyze_for_review, process_attachment, store_only
 from corderohq.util import get_env_var
 
 LOGGER = logging.getLogger(__name__)

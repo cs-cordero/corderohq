@@ -104,34 +104,3 @@ def get_page_count(pdf_data: bytes) -> int:
             )
 
         return int(result.stdout.decode().strip())
-
-
-def extract_page(pdf_data: bytes, page_num: int) -> bytes:
-    """Take one page out of a PDF. Ghostscript does the work."""
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp = Path(tmp_dir)
-        input_pdf = tmp / "input.pdf"
-        input_pdf.write_bytes(pdf_data)
-        output_pdf = tmp / "output.pdf"
-
-        result = subprocess.run(
-            [
-                _GS_BINARY,
-                "-dNOPAUSE",
-                "-dBATCH",
-                f"-dFirstPage={page_num}",
-                f"-dLastPage={page_num}",
-                "-sDEVICE=pdfwrite",
-                f"-sOutputFile={output_pdf}",
-                str(input_pdf),
-            ],
-            capture_output=True,
-            env=_gs_env(),
-        )
-        if result.returncode != 0:
-            raise RuntimeError(
-                f"Ghostscript page extraction failed (exit {result.returncode}):\n"
-                f"stderr: {result.stderr.decode(errors='replace')}"
-            )
-
-        return output_pdf.read_bytes()
