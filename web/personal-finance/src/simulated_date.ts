@@ -9,7 +9,7 @@
  * day. Reset/clear via `clearSimulatedDate()` (or the UI button).
  */
 
-import { IS_DEV } from "./dev";
+import { IS_DEV } from "@corderohq/shared/dev";
 
 const KEY = "personalFinance.simulatedDate";
 

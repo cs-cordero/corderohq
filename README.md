@@ -59,10 +59,10 @@ The CDK app makes nine stacks:
 infra/                     AWS CDK infrastructure (TypeScript)
 lambda/                    Lambda functions (Python 3.13)
 web/                       All frontend source
-    hsa/                   HSA Receipt Archiver web UI (HTML/CSS/JS)
+    hsa/                   HSA Receipts frontend (React + Vite + TypeScript)
     root/                  corderohq.com landing page (HTML/CSS)
     personal-finance/      Personal Finance frontend (React + Vite + TypeScript)
-    shared/                Assets that every frontend uses (the favicon)
+    shared/                @corderohq/shared: the shell, the sign-in, and the UI kit of the React apps, and the favicon
 docs/                      Documentation
 ```
 
@@ -78,8 +78,8 @@ cd infra && npm install
 # Lambda dependencies
 cd lambda && uv sync
 
-# Personal finance frontend dependencies
-cd web/personal-finance && npm install
+# Frontend dependencies: one npm workspace for every web app
+cd web && npm install
 ```
 
 ## Tests
@@ -90,15 +90,17 @@ cd lambda && uv run pytest
 
 ## Deploy
 
-**Build the personal finance frontend first.** Its stack deploys `web/personal-finance/dist`, and
-not the source. If you skip the build, the deploy sends the previous build again.
+**Build the frontends first.** The personal finance stack deploys `web/personal-finance/dist`, and
+the HSA web stack deploys `web/hsa/dist`, not the source. `npm run build` in `web/` builds both. If you skip the build, the deploy sends the previous build again.
+
+**Do not use `npx cdk deploy --all`.** The app still holds the two legacy HSA stacks. A deploy of
+them puts the new code in the live prod HSA system. Name the stacks that you deploy. See
+`docs/user_guide.md`.
 
 ```bash
-cd web/personal-finance && npm run build
-cd ../../infra && npx cdk deploy --all
+cd web && npm run build
+cd ../infra && npx cdk deploy "PersonalFinance-dev-*"
 ```
-
-The other two frontends need no build step. Their stacks upload the source folder directly.
 
 For a new AWS account, read `docs/user_guide.md` before you deploy. `DnsStack` must be
 authoritative in public DNS first. Until it is, the shared certificate cannot complete its DNS
@@ -119,10 +121,12 @@ npx eslint .
 npx prettier --check .
 npx tsc --noEmit
 
-# Personal finance frontend
-cd web/personal-finance
+# Frontends (the npm workspace in web/)
+cd web
+npm run typecheck
 npm run lint
 npm run format:check
+npm test
 ```
 
 ## Documentation

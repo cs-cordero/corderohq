@@ -2,12 +2,12 @@ import { useState } from "react";
 import CategorySelect from "../../components/CategorySelect";
 import TypeTiles from "../../components/TypeTiles";
 import type { Account, Category } from "../../types";
-import Button from "../../ui/Button";
-import Field from "../../ui/Field";
-import InlineConfirm from "../../ui/InlineConfirm";
-import MoneyInput from "../../ui/MoneyInput";
-import Select from "../../ui/Select";
-import TextInput from "../../ui/TextInput";
+import Button from "@corderohq/shared/ui/Button";
+import Field from "@corderohq/shared/ui/Field";
+import InlineConfirm from "@corderohq/shared/ui/InlineConfirm";
+import MoneyInput from "@corderohq/shared/ui/MoneyInput";
+import Select from "@corderohq/shared/ui/Select";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import { DESCRIPTION_MAX, formProblems, NOTE_MAX, type TransactionForm } from "./transactions.logic";
 import styles from "./Transactions.module.css";
 

@@ -1,11 +1,11 @@
 import CarryMarker from "../../components/CarryMarker";
 import Money from "../../components/Money";
 import { currentYearMonth } from "../../format";
-import table from "../../styles/table.module.css";
-import typeStyles from "../../styles/type.module.css";
+import table from "@corderohq/shared/styles/table.module.css";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
 import type { SummaryCategory } from "../../types";
-import { cx } from "../../ui/cx";
-import ProgressBar from "../../ui/ProgressBar";
+import { cx } from "@corderohq/shared/ui/cx";
+import ProgressBar from "@corderohq/shared/ui/ProgressBar";
 import { carryMarker } from "../shared/carryMarker";
 import { groupCategories } from "../shared/groupCategories";
 import { sumRows, type Totals } from "./summary.logic";

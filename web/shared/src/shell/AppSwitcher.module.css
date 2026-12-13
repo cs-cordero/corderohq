@@ -1,0 +1,116 @@
+/* The app switcher of the mockups: the brand as a button, and a list of the apps under it. */
+
+.switcher {
+    position: relative;
+    align-self: flex-start;
+}
+
+.button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    margin: -8px 0 -8px -8px;
+    padding: 0 10px 0 8px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.mark {
+    display: block;
+    width: 34px;
+    height: 34px;
+}
+
+.brand {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 22px;
+    letter-spacing: -0.01em;
+    line-height: 1;
+    /* Trim the line box to the cap height, so the word centres optically against the owl. */
+    text-box: trim-both cap alphabetic;
+}
+
+.chevron {
+    color: var(--muted);
+}
+
+/* The smaller form in the top bar of a phone. */
+.compact {
+    gap: 10px;
+    margin: 0;
+    padding: 0 10px 0 6px;
+}
+
+.compact .mark {
+    width: 26px;
+    height: 26px;
+}
+
+.compact .brand {
+    font-size: 18px;
+}
+
+.list {
+    position: absolute;
+    z-index: 50;
+    top: calc(100% + 8px);
+    left: -8px;
+    width: 232px;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    background: var(--bg);
+    border: 1px solid var(--ink);
+    box-shadow: 0 14px 36px rgb(14 17 22 / 18%);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 10px;
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 15px;
+}
+
+.item:hover {
+    background: var(--nav-bg);
+}
+
+.currentItem {
+    background: var(--nav-active);
+    font-weight: 600;
+}
+
+.check {
+    display: flex;
+    width: 14px;
+    height: 14px;
+}
+
+.icon {
+    width: 22px;
+    font-size: 18px;
+    line-height: 1;
+    text-align: center;
+}
+
+@media (max-width: 760px) {
+    .mark {
+        width: 28px;
+        height: 28px;
+    }
+
+    .brand {
+        font-size: 18px;
+    }
+}

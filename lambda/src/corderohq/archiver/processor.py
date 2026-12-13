@@ -1,21 +1,26 @@
-"""The shared logic that reads a receipt. Both the email handler and the web handler call it."""
+"""The shared logic that reads a receipt.
+
+The email path reads a receipt and puts it in the ledger at once. The web path reads a receipt and
+holds it in pending/, so that the user can review the entries before the save.
+"""
 
 import logging
+import uuid
 from dataclasses import dataclass
 from datetime import date
 
-from corderohq.archiver.ledger import LedgerEntry, add_ledger_entry
+from corderohq.archiver.fields import UNKNOWN_PATIENT, Category
+from corderohq.archiver.ledger import LedgerEntry
+from corderohq.archiver.ledger_store import append_ledger_entries
+from corderohq.archiver.limits import EARLIEST_ELIGIBLE_DATE, MAX_PDF_PAGES, ReceiptLimitError, check_receipt_size
 from corderohq.archiver.pdf import convert_to_pdfa, get_page_count
-from corderohq.aws.s3 import fetch_ledger, store_ledger, store_receipt
+from corderohq.aws.s3 import store_pending, store_receipt
 from corderohq.claude_client import EligibilityResult, check_hsa_eligibility
 from corderohq.util import parse_date, today
 
 LOGGER = logging.getLogger(__name__)
 
-MAX_PAGES_ALLOWED = 10
 MAX_TRANSACTIONS_PER_RECEIPT = 3
-EARLIEST_ELIGIBLE_DATE = date(2025, 1, 27)
-VALID_PATIENTS = frozenset({"CHRIS", "JILLIAN", "KAYA", "MATEO", "UNKNOWN"})
 
 
 @dataclass
@@ -29,11 +34,30 @@ class RejectionDetail:
 
 @dataclass
 class ProcessingResult:
-    """The result after the receipt pipeline reads one attachment."""
+    """The result after the email pipeline reads one attachment."""
 
     entries: list[LedgerEntry]
     rejections: list[RejectionDetail]
     receipt_s3_uri: str | None
+
+
+@dataclass
+class ReviewResult:
+    """The result of an analysis for the review on the page. Nothing is in the ledger yet.
+
+    `upload_id` names the pending PDF/A. It is None when no entry was eligible, because the app
+    then keeps nothing.
+    """
+
+    upload_id: str | None
+    entries: list[LedgerEntry]
+    rejections: list[RejectionDetail]
+
+
+@dataclass
+class _Analysis:
+    eligible: list[EligibilityResult]
+    rejections: list[RejectionDetail]
 
 
 def process_attachment(
@@ -43,26 +67,95 @@ def process_attachment(
     force_store: bool,
     api_key: str,
     bucket: str,
-    store_only: bool = False,
+    patients: tuple[str, ...],
 ) -> ProcessingResult:
-    """Analyze a receipt, convert to PDF/A, store in S3, and update the ledger.
+    """Read a receipt from an email, convert it to PDF/A, store it in S3, and add it to the ledger.
 
     Does NOT send notifications — the caller decides how to notify.
     """
-    if store_only:
-        return _store_only(data, content_type, filename, bucket)
+    analysis = _analyze(data, content_type, filename, force_store, api_key, patients)
+    if not analysis.eligible:
+        return ProcessingResult(entries=[], rejections=analysis.rejections, receipt_s3_uri=None)
 
-    results = _analyze_receipt(api_key, data, content_type)
+    pdf_data = convert_to_pdfa(data, content_type)
+    first = analysis.eligible[0]
+    receipt_uri = store_receipt(bucket, pdf_data, _receipt_date(first).isoformat(), _provider(first), _slug(first))
+
+    entries = [_to_entry(result, patients, receipt_uri) for result in analysis.eligible]
+    append_ledger_entries(bucket, entries)
+    for entry in entries:
+        LOGGER.info("Archived receipt: %s at %s", entry.description, receipt_uri)
+
+    return ProcessingResult(entries=entries, rejections=analysis.rejections, receipt_s3_uri=receipt_uri)
+
+
+def analyze_for_review(
+    data: bytes,
+    content_type: str,
+    filename: str,
+    force_store: bool,
+    api_key: str,
+    bucket: str,
+    patients: tuple[str, ...],
+) -> ReviewResult:
+    """Read a receipt from the web, and hold its PDF/A in pending/ for the review.
+
+    The ledger does not change. The save from the page moves the PDF to receipts/ and adds the
+    rows. A lifecycle rule deletes a pending receipt that nobody saves.
+    """
+    analysis = _analyze(data, content_type, filename, force_store, api_key, patients)
+    if not analysis.eligible:
+        return ReviewResult(upload_id=None, entries=[], rejections=analysis.rejections)
+
+    pdf_data = convert_to_pdfa(data, content_type)
+    upload_id = uuid.uuid4().hex
+    first = analysis.eligible[0]
+    store_pending(bucket, upload_id, pdf_data, {"filename": filename, "short_description": _slug(first)})
+    LOGGER.info("Holding %s in pending/ as %s", filename, upload_id)
+
+    entries = [_to_entry(result, patients, "") for result in analysis.eligible]
+    return ReviewResult(upload_id=upload_id, entries=entries, rejections=analysis.rejections)
+
+
+def store_only(data: bytes, content_type: str, filename: str, bucket: str) -> str:
+    """Convert to PDF/A and store in S3 with no Claude analysis and no ledger row. Return the S3 URI."""
+    check_receipt_size(filename, len(data))
+    pdf_data = convert_to_pdfa(data, content_type)
+    name_stem = filename.rsplit(".", 1)[0] if "." in filename else filename
+    receipt_uri = store_receipt(bucket, pdf_data, today().isoformat(), "Manual", name_stem)
+    LOGGER.info("Store-only: archived %s at %s", filename, receipt_uri)
+    return receipt_uri
+
+
+def _analyze(
+    data: bytes,
+    content_type: str,
+    filename: str,
+    force_store: bool,
+    api_key: str,
+    patients: tuple[str, ...],
+) -> _Analysis:
+    """Check the limits, send the receipt to Claude, and split the results into eligible and rejected."""
+    check_receipt_size(filename, len(data))
+
+    if content_type == "application/pdf":
+        page_count = get_page_count(data)
+        if page_count > MAX_PDF_PAGES:
+            raise ReceiptLimitError(
+                f"PDF has {page_count} pages (max {MAX_PDF_PAGES}). Split the document into smaller files and re-send."
+            )
+
+    results = check_hsa_eligibility(api_key, data, content_type, patients)
 
     if len(results) > MAX_TRANSACTIONS_PER_RECEIPT:
-        raise ValueError(
+        raise ReceiptLimitError(
             f"Receipt '{filename}' has {len(results)} transactions "
             f"(max {MAX_TRANSACTIONS_PER_RECEIPT}). Claude Haiku is unreliable when "
             "extracting this many transactions from a single receipt and cannot be "
             "trusted. Manual entry is required for this receipt."
         )
 
-    eligible_results: list[EligibilityResult] = []
+    eligible: list[EligibilityResult] = []
     rejections: list[RejectionDetail] = []
     for result in results:
         if not result.is_eligible and not force_store:
@@ -70,9 +163,7 @@ def process_attachment(
             LOGGER.info("Rejected receipt: %s — %s", result.description, result.reasoning)
             continue
 
-        service_date = parse_date(result.service_date)
-        payment_date = parse_date(result.payment_date)
-        effective_date = service_date or payment_date or today()
+        effective_date = _receipt_date(result)
         if effective_date < EARLIEST_ELIGIBLE_DATE:
             rejections.append(
                 RejectionDetail(
@@ -85,65 +176,37 @@ def process_attachment(
             LOGGER.info("Rejected receipt: %s — date %s too old", result.description, effective_date)
             continue
 
-        eligible_results.append(result)
+        eligible.append(result)
 
-    if not eligible_results:
-        return ProcessingResult(entries=[], rejections=rejections, receipt_s3_uri=None)
-
-    pdf_data = convert_to_pdfa(data, content_type)
-    receipt_uri: str | None = None
-    entries: list[LedgerEntry] = []
-
-    for result in eligible_results:
-        service_date = parse_date(result.service_date)
-        payment_date = parse_date(result.payment_date)
-        if service_date is None and payment_date is None:
-            payment_date = today()
-
-        if receipt_uri is None:
-            receipt_date_str = (service_date or payment_date or today()).isoformat()
-            receipt_uri = store_receipt(
-                bucket, pdf_data, receipt_date_str, result.provider or "Unknown", result.short_description
-            )
-
-        entry = LedgerEntry(
-            service_date=service_date,
-            payment_date=payment_date,
-            provider=result.provider or "Unknown",
-            patient=result.patient if result.patient in VALID_PATIENTS else "UNKNOWN",
-            category=result.category,
-            description=result.description,
-            amount=result.amount or 0.0,
-            receipt_s3_uri=receipt_uri,
-        )
-
-        ledger_csv = fetch_ledger(bucket)
-        updated_ledger = add_ledger_entry(ledger_csv, entry)
-        store_ledger(bucket, updated_ledger)
-        entries.append(entry)
-
-        LOGGER.info("Archived receipt: %s at %s", result.description, receipt_uri)
-
-    return ProcessingResult(entries=entries, rejections=rejections, receipt_s3_uri=receipt_uri)
+    return _Analysis(eligible=eligible, rejections=rejections)
 
 
-def _store_only(data: bytes, content_type: str, filename: str, bucket: str) -> ProcessingResult:
-    """Convert to PDF/A and store in S3 without Claude analysis or ledger update."""
-    pdf_data = convert_to_pdfa(data, content_type)
-    name_stem = filename.rsplit(".", 1)[0] if "." in filename else filename
-    receipt_uri = store_receipt(bucket, pdf_data, today().isoformat(), "Manual", name_stem)
-    LOGGER.info("Store-only: archived %s at %s", filename, receipt_uri)
-    return ProcessingResult(entries=[], rejections=[], receipt_s3_uri=receipt_uri)
+def _receipt_date(result: EligibilityResult) -> date:
+    """The date that names the receipt file: the service date, or else the payment date, or else today."""
+    return parse_date(result.service_date) or parse_date(result.payment_date) or today()
 
 
-def _analyze_receipt(api_key: str, data: bytes, content_type: str) -> list[EligibilityResult]:
-    """Send a receipt to Claude for analysis."""
-    if content_type == "application/pdf":
-        page_count = get_page_count(data)
-        if page_count > MAX_PAGES_ALLOWED:
-            raise ValueError(
-                f"PDF has {page_count} pages (max {MAX_PAGES_ALLOWED}). "
-                "Split the document into smaller files and re-send."
-            )
+def _provider(result: EligibilityResult) -> str:
+    return result.provider or "Unknown"
 
-    return check_hsa_eligibility(api_key, data, content_type)
+
+def _slug(result: EligibilityResult) -> str:
+    return result.short_description
+
+
+def _to_entry(result: EligibilityResult, patients: tuple[str, ...], receipt_uri: str) -> LedgerEntry:
+    service_date = parse_date(result.service_date)
+    payment_date = parse_date(result.payment_date)
+    if service_date is None and payment_date is None:
+        payment_date = today()
+    category_values = {c.value for c in Category}
+    return LedgerEntry(
+        service_date=service_date,
+        payment_date=payment_date,
+        provider=_provider(result),
+        patient=result.patient if result.patient in patients else UNKNOWN_PATIENT,
+        category=result.category if result.category in category_values else Category.OTHER.value,
+        description=result.description,
+        amount=result.amount or 0.0,
+        receipt_s3_uri=receipt_uri,
+    )

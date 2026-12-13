@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { ApiError } from "@corderohq/shared/apiError";
 import {
-    ApiError,
     createCategory,
     createCategoryGroup,
     deactivateCategory,
@@ -14,20 +14,20 @@ import {
     updateCategory,
 } from "../../api";
 import { currentYearMonth, formatMonthShort, formatYearMonth } from "../../format";
-import { useAsyncData } from "../../hooks/useAsyncData";
+import { useAsyncData } from "@corderohq/shared/hooks/useAsyncData";
 import type { Category, CategoryGroup } from "../../types";
-import Button from "../../ui/Button";
-import { cx } from "../../ui/cx";
-import ErrorNotice from "../../ui/ErrorNotice";
-import Field from "../../ui/Field";
-import Icon from "../../ui/Icon";
-import InlineConfirm from "../../ui/InlineConfirm";
-import MoneyInput from "../../ui/MoneyInput";
-import MoveButtons from "../../ui/MoveButtons";
-import Select from "../../ui/Select";
-import Switch from "../../ui/Switch";
-import Tag from "../../ui/Tag";
-import TextInput from "../../ui/TextInput";
+import Button from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
+import Field from "@corderohq/shared/ui/Field";
+import Icon from "@corderohq/shared/ui/Icon";
+import InlineConfirm from "@corderohq/shared/ui/InlineConfirm";
+import MoneyInput from "@corderohq/shared/ui/MoneyInput";
+import MoveButtons from "@corderohq/shared/ui/MoveButtons";
+import Select from "@corderohq/shared/ui/Select";
+import Switch from "@corderohq/shared/ui/Switch";
+import Tag from "@corderohq/shared/ui/Tag";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import {
     type ArrangeUi,
     categoriesOf,

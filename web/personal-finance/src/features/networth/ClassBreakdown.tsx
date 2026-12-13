@@ -1,9 +1,9 @@
 import Money from "../../components/Money";
 import { formatMoney, formatMonthShort } from "../../format";
-import typeStyles from "../../styles/type.module.css";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
 import { ASSET_CLASS_LABELS } from "../../types";
-import { cx } from "../../ui/cx";
-import Toggletip, { InfoMark } from "../../ui/Toggletip";
+import { cx } from "@corderohq/shared/ui/cx";
+import Toggletip, { InfoMark } from "@corderohq/shared/ui/Toggletip";
 import { type ClassShare, classColor, percentText, pieSlices, slicePath } from "./networth.logic";
 import styles from "./NetWorth.module.css";
 

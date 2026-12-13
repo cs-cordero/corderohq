@@ -1,20 +1,15 @@
-import {
-    ApiError,
-    deactivateIncomeSource,
-    reactivateIncomeSource,
-    reorderIncomeSources,
-    updateIncomeSource,
-} from "../../api";
+import { ApiError } from "@corderohq/shared/apiError";
+import { deactivateIncomeSource, reactivateIncomeSource, reorderIncomeSources, updateIncomeSource } from "../../api";
 import Money from "../../components/Money";
 import OwnerTiles from "../../components/OwnerTiles";
 import { formatMonthShort, formatYearMonth } from "../../format";
 import type { IncomeSource } from "../../types";
-import Button from "../../ui/Button";
-import Field from "../../ui/Field";
-import InlineConfirm from "../../ui/InlineConfirm";
-import MoveButtons from "../../ui/MoveButtons";
-import Tag from "../../ui/Tag";
-import TextInput from "../../ui/TextInput";
+import Button from "@corderohq/shared/ui/Button";
+import Field from "@corderohq/shared/ui/Field";
+import InlineConfirm from "@corderohq/shared/ui/InlineConfirm";
+import MoveButtons from "@corderohq/shared/ui/MoveButtons";
+import Tag from "@corderohq/shared/ui/Tag";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import { ownersText } from "../shared/ownersText";
 import { incomeMonthTotals, isNewKey, LABEL_MAX, moveSource } from "./income.logic";
 import styles from "./Income.module.css";

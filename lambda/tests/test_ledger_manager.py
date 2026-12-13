@@ -6,7 +6,7 @@ from datetime import date
 from unittest.mock import patch
 
 from corderohq.archiver.ledger import (
-    _HEADERS,
+    LEDGER_HEADERS,
     LedgerEntry,
     _duplicate_score,
     add_ledger_entry,
@@ -19,7 +19,7 @@ def test_create_empty_ledger_has_headers() -> None:
     ledger = create_empty_ledger()
     reader = csv.reader(io.StringIO(ledger))
     headers = next(reader)
-    assert headers == _HEADERS
+    assert headers == LEDGER_HEADERS
 
 
 def test_create_empty_ledger_has_no_data_rows() -> None:
@@ -34,7 +34,7 @@ def test_add_entry_to_none_creates_new_ledger(sample_ledger_entry: LedgerEntry) 
     reader = csv.reader(io.StringIO(result))
     rows = list(reader)
     assert len(rows) == 2
-    assert rows[0] == _HEADERS
+    assert rows[0] == LEDGER_HEADERS
 
 
 def test_add_entry_appends_to_existing(sample_ledger_entry: LedgerEntry) -> None:
@@ -62,13 +62,13 @@ def test_add_entry_to_csv_without_trailing_newline_produces_valid_rows(sample_le
     assert result.endswith("\n")
     reader = csv.reader(io.StringIO(result))
     rows = list(reader)
-    assert rows[0] == _HEADERS
+    assert rows[0] == LEDGER_HEADERS
     assert rows[1][3] == "Test Provider"
 
 
 def test_add_entry_normalizes_mixed_line_endings(sample_ledger_entry: LedgerEntry) -> None:
     """A CSV with mixed \\r\\n, \\n, and \\r line endings should be parsed correctly."""
-    header = ",".join(_HEADERS)
+    header = ",".join(LEDGER_HEADERS)
     row1 = "1,2025-01-01,,Provider A,,Medical,Visit,10.00,s3://b/r.pdf,No,2025-01-01,,0"
     row2 = "2,2025-02-01,,Provider B,,Dental,Cleaning,20.00,s3://b/r2.pdf,No,2025-02-01,,"
     # Mix all three line ending styles

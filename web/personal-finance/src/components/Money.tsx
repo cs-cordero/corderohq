@@ -1,6 +1,6 @@
 import { formatMoney, type MoneyFormat } from "../format";
-import typeStyles from "../styles/type.module.css";
-import { cx } from "../ui/cx";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
+import { cx } from "@corderohq/shared/ui/cx";
 
 interface MoneyProps extends MoneyFormat {
     /** The amount in millionths of a dollar. */

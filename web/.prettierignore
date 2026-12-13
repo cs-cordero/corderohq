@@ -1,0 +1,4 @@
+**/dist/
+package-lock.json
+# The static page of corderohq.com.
+root/

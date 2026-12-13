@@ -1,5 +1,5 @@
 import type { BudgetTreatment, Category } from "../types";
-import Select, { type SelectProps } from "../ui/Select";
+import Select, { type SelectProps } from "@corderohq/shared/ui/Select";
 
 interface CategorySelectProps extends Omit<SelectProps, "value" | "onChange" | "children"> {
     /** The categoryId, or "" for none. */

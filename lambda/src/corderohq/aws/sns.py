@@ -57,6 +57,16 @@ def notify_failure(message: str) -> None:
     _SNS_CLIENT.publish(TopicArn=TOPIC_ARN, Subject="HSA Receipt Processing Failed", Message=body)
 
 
+def notify_limit(message: str) -> None:
+    """Publish a notification when a receipt breaks a limit, such as the file size."""
+    body = (
+        "The app did not accept your receipt.\n\n"
+        f"Reason: {message}\n\n"
+        "Make the file smaller or split it, and then send it again."
+    )
+    _SNS_CLIENT.publish(TopicArn=TOPIC_ARN, Subject="HSA Receipt Not Accepted", Message=body)
+
+
 def notify_rejection(filename: str, description: str, reasoning: str) -> None:
     """Publish a rejection notification explaining why a receipt was not eligible."""
     body = (

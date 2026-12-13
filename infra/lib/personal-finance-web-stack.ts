@@ -5,7 +5,7 @@ import * as apigatewayv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorize
 import * as apigatewayv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
-import * as cognito from "aws-cdk-lib/aws-cognito";
+import type * as cognito from "aws-cdk-lib/aws-cognito";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
@@ -19,11 +19,13 @@ import type * as sns from "aws-cdk-lib/aws-sns";
 import type { Construct } from "constructs";
 import { addLambdaErrorAlarm } from "./alarms";
 import type { Stage } from "./constants";
-import { AUTH_DOMAIN, personalFinanceDomain, personalFinanceOrigin } from "./constants";
+import { createSpaRewriteFunction } from "./spa-rewrite";
+import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, appUrls, personalFinanceDomain } from "./constants";
 
 interface PersonalFinanceWebStackProps extends cdk.StackProps {
     readonly stage: Stage;
     readonly userPool: cognito.IUserPool;
+    readonly userPoolClient: cognito.IUserPoolClient;
     readonly rootZone: route53.IHostedZone;
     readonly certificate: acm.ICertificate;
     readonly categoryGroupTable: dynamodb.ITable;
@@ -43,9 +45,10 @@ interface PersonalFinanceWebStackProps extends cdk.StackProps {
 /**
  * Personal finance web app — React frontend served via CloudFront, API via API Gateway.
  *
+ * The Cognito client and the groups are in Platform-{stage}-AuthStack. Every site of the stage uses
+ * that one client.
+ *
  * AWS resources:
- * - Cognito User Pool Client: personal-finance-web-app-{stage} (USER_PASSWORD_AUTH and USER_AUTH for the app sign-in page; authorization code grant, PKCE for the hosted page)
- * - Cognito User Pool Group: budget-admin-{stage} (admin override authorization for budget feature)
  * - CloudWatch log group: /aws/lambda/personal-finance-handler-{stage}
  * - Lambda function: personal-finance-handler-{stage} (Python 3.13)
  * - IAM policy: DynamoDB read/write on all personal-finance tables (incl. IncomeSource, PlannedIncome, Profile, Account, Note), SSM GetParameter for API key, Cognito AdminGetUser for the name of the user who saves the note
@@ -57,9 +60,10 @@ interface PersonalFinanceWebStackProps extends cdk.StackProps {
  * - CloudWatch alarm (prod stage only): budget-scheduled-densify-prod-errors → shared alert topic
  * - API Gateway HTTP API: personal-finance-api-{stage} (Cognito JWT authorizer)
  * - Lambda permission: one for the whole HTTP API to invoke personal-finance-handler-{stage}
- * - API Gateway routes: /api/category-groups (+ /{groupId} rename / deactivate / reorder), /api/categories (+ /{categoryId} GET-preview / PUT / DELETE / reactivate / deactivate / reorder), /api/budget/{yearMonth} (+ /replace, /update, /later-changes), /api/transactions (+ /upload, /commit, /update, /delete), /api/income-sources (+ /reorder, /{incomeSourceId} PUT / deactivate / reactivate), /api/income/{yearMonth} (+ /replace, /update, /one-time), /api/summary, /api/audit-log, /api/profiles (GET / POST, + /{profileId} PUT / delete), /api/accounts (+ /reorder, /{accountId} PUT / deactivate / reactivate), /api/net-worth/history, /api/net-worth/{yearMonth} (GET / POST), /api/notes (GET / PUT)
+ * - API Gateway routes: /api/category-groups (+ /{groupId} rename / deactivate / reorder), /api/categories (+ /{categoryId} GET-preview / PUT / DELETE / reactivate / deactivate / reorder), /api/budget/{yearMonth} (+ /replace, /update, /later-changes), /api/transactions (+ /upload, /commit, /update, /delete), /api/income-sources (+ /reorder, /{incomeSourceId} PUT / deactivate / reactivate), /api/income/{yearMonth} (+ /replace, /update, /one-time), /api/summary, /api/audit-log, /api/profiles (GET / POST, + /{profileId} PUT / delete), /api/accounts (+ /reorder, /{accountId} PUT / deactivate / reactivate), /api/net-worth/history, /api/net-worth/{yearMonth} (GET / POST), /api/notes (GET / PUT), /api/auth/* (POST, no authorizer: sign-in, code, passkey/start, passkey/finish, callback, refresh, sign-out)
  * - S3 bucket: personal-finance-assets-{stage}-{account}-{region} (frontend assets)
- * - CloudFront distribution: S3 origin (frontend) + API Gateway origin (/api/*) + Cognito proxy (/oauth2/*)
+ * - CloudFront distribution: S3 origin (frontend) + API Gateway origin (/api/*)
+ * - CloudFront Function: personal-finance-spa-rewrite-{stage} (sends each app route of the default behavior to /index.html)
  * - Route 53 A record: {stage domain} → CloudFront
  * - S3 BucketDeployment: web/personal-finance/dist → assets bucket (CloudFront invalidation, config.json injection)
  */
@@ -72,8 +76,6 @@ export class PersonalFinanceWebStack extends cdk.Stack {
         cdk.Tags.of(this).add("project", "personal-finance");
         cdk.Tags.of(this).add("stage", stage);
 
-        const userPoolClient = this.createUserPoolClient(props.userPool, stage);
-        this.createAdminGroup(props.userPool, stage);
         const apiHandler = this.createLambda(props, stage);
         const densifyFn = this.createScheduledDensifier(props, stage);
 
@@ -84,60 +86,14 @@ export class PersonalFinanceWebStack extends cdk.Stack {
             addLambdaErrorAlarm(this, "ScheduledDensifyErrorAlarm", densifyFn, props.alertTopic);
         }
 
-        const httpApi = this.createApiGateway(props, userPoolClient, apiHandler, stage);
+        const httpApi = this.createApiGateway(props, apiHandler, stage);
         const { distribution, assetsBucket } = this.createCloudFront(httpApi, stage, props.certificate);
         this.createDnsRecords(props.rootZone, distribution, stage);
-        this.deployFrontend(assetsBucket, distribution, userPoolClient, stage);
+        this.deployFrontend(assetsBucket, distribution, props.userPoolClient, stage);
 
         new cdk.CfnOutput(this, "HttpApiUrl", {
             value: httpApi.apiEndpoint,
             description: `Personal finance HTTP API base URL (${stage}) — used as Vite /api proxy target in dev`,
-        });
-    }
-
-    private createAdminGroup(userPool: cognito.IUserPool, stage: Stage): void {
-        new cognito.CfnUserPoolGroup(this, "BudgetAdminGroup", {
-            userPoolId: userPool.userPoolId,
-            groupName: `budget-admin-${stage}`,
-            description: `Budget admins (${stage}). Members can override locked-month rules and perform hard deletes.`,
-        });
-    }
-
-    private createUserPoolClient(userPool: cognito.IUserPool, stage: Stage): cognito.UserPoolClient {
-        const origin = personalFinanceOrigin(stage);
-        const callbackUrls = [`${origin}/callback`];
-        const logoutUrls = [`${origin}/`];
-        if (stage === "dev") {
-            callbackUrls.push("http://localhost:5174/callback");
-            logoutUrls.push("http://localhost:5174/");
-        }
-
-        return new cognito.UserPoolClient(this, "WebAppClient", {
-            userPool,
-            userPoolClientName: `personal-finance-web-app-${stage}`,
-            generateSecret: false,
-            preventUserExistenceErrors: true,
-            enableTokenRevocation: true,
-            authSessionValidity: cdk.Duration.minutes(3),
-            idTokenValidity: cdk.Duration.minutes(15),
-            accessTokenValidity: cdk.Duration.minutes(15),
-            refreshTokenValidity: cdk.Duration.days(1),
-            // The password link of the sign-in page uses USER_PASSWORD_AUTH. The passkey sign-in uses USER_AUTH.
-            // SRP stays on for the Cognito hosted page.
-            authFlows: { userPassword: true, userSrp: true, user: true },
-            oAuth: {
-                flows: { authorizationCodeGrant: true },
-                callbackUrls,
-                logoutUrls,
-                // PROFILE puts `given_name` into the ID token. The sidebar shows it as the name of the user.
-                // COGNITO_ADMIN lets a token from the hosted page register a passkey.
-                scopes: [
-                    cognito.OAuthScope.OPENID,
-                    cognito.OAuthScope.EMAIL,
-                    cognito.OAuthScope.PROFILE,
-                    cognito.OAuthScope.COGNITO_ADMIN,
-                ],
-            },
         });
     }
 
@@ -184,6 +140,9 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                 USER_POOL_ID: props.userPool.userPoolId,
                 SSM_API_KEY_PARAM: `/personal-finance/${stage}/anthropic-api-key`,
                 STAGE: stage,
+                APP_NAME: "personal-finance",
+                COGNITO_CLIENT_ID: props.userPoolClient.userPoolClientId,
+                COGNITO_HOSTED_ORIGIN: `https://${AUTH_DOMAIN}`,
             },
         });
 
@@ -290,12 +249,11 @@ export class PersonalFinanceWebStack extends cdk.Stack {
 
     private createApiGateway(
         props: PersonalFinanceWebStackProps,
-        userPoolClient: cognito.UserPoolClient,
         apiHandler: lambda.Function,
         stage: Stage,
     ): apigatewayv2.HttpApi {
         const authorizer = new apigatewayv2Authorizers.HttpUserPoolAuthorizer("CognitoAuthorizer", props.userPool, {
-            userPoolClients: [userPoolClient],
+            userPoolClients: [props.userPoolClient],
         });
 
         // One Lambda permission for the whole API, not one for each route. The Lambda resource policy has a limit
@@ -396,6 +354,17 @@ export class PersonalFinanceWebStack extends cdk.Stack {
             });
         }
 
+        // The sign-in routes have no JWT authorizer, because the user has no token yet. The handler sends
+        // them to auth_routes.py, which accepts only POST with a JSON body.
+        for (const path of AUTH_ROUTE_PATHS) {
+            httpApi.addRoutes({
+                path,
+                methods: [apigatewayv2.HttpMethod.POST],
+                integration,
+                authorizer: new apigatewayv2.HttpNoneAuthorizer(),
+            });
+        }
+
         return httpApi;
     }
 
@@ -429,6 +398,18 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                 origin: origins.S3BucketOrigin.withOriginAccessControl(assetsBucket),
                 viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
                 cachePolicy: stage === "dev" ? cloudfront.CachePolicy.CACHING_DISABLED : undefined,
+                // The React router owns every app route. See spa-rewrite.ts for the reason that
+                // this is a function and not an error response.
+                functionAssociations: [
+                    {
+                        function: createSpaRewriteFunction(
+                            this,
+                            "SpaRewriteFunction",
+                            `personal-finance-spa-rewrite-${stage}`,
+                        ),
+                        eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+                    },
+                ],
             },
             additionalBehaviors: {
                 "/api/*": {
@@ -438,27 +419,8 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                     originRequestPolicy: apiOriginRequestPolicy,
                     allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
                 },
-                "/oauth2/*": {
-                    origin: new origins.HttpOrigin(AUTH_DOMAIN),
-                    viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-                    cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-                    originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-                    allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
-                },
             },
             defaultRootObject: "index.html",
-            errorResponses: [
-                {
-                    httpStatus: 403,
-                    responseHttpStatus: 200,
-                    responsePagePath: "/index.html",
-                },
-                {
-                    httpStatus: 404,
-                    responseHttpStatus: 200,
-                    responsePagePath: "/index.html",
-                },
-            ],
             priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
             domainNames: [domain],
             certificate,
@@ -470,7 +432,7 @@ export class PersonalFinanceWebStack extends cdk.Stack {
     private deployFrontend(
         assetsBucket: s3.Bucket,
         distribution: cloudfront.Distribution,
-        userPoolClient: cognito.UserPoolClient,
+        userPoolClient: cognito.IUserPoolClient,
         stage: Stage,
     ): void {
         new s3deploy.BucketDeployment(this, "FrontendDeployment", {
@@ -481,6 +443,7 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                     cognitoRegion: this.region,
                     clientId: userPoolClient.userPoolClientId,
                     stage,
+                    appUrls: appUrls(stage),
                 }),
             ],
             destinationBucket: assetsBucket,
@@ -489,7 +452,7 @@ export class PersonalFinanceWebStack extends cdk.Stack {
 
         new cdk.CfnOutput(this, "UserPoolClientId", {
             value: userPoolClient.userPoolClientId,
-            description: `Personal finance app Cognito client ID (${stage})`,
+            description: `The Cognito client ID of the ${stage} stage, from Platform-${stage}-AuthStack`,
         });
     }
 

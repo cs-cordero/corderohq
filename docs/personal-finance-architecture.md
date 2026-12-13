@@ -36,15 +36,27 @@ transaction change — see **Audit scope**.
 ## Project Layout
 
 ```
-web/personal-finance/    React + TypeScript frontend (Vite)
-    src/
-        features/    The pages, one folder for each page
-        app/         The shell, the routes, the sign-in page, the sign-in callback, and the theme
+web/                     One npm workspace for every web app
+    shared/src/          @corderohq/shared: the code that every app uses
+        pages/       The sign-in page, the sign-in callback, RequireAuth, and ConfigError
+        shell/       The shell of every app: the sidebar, the phone drawer, the app switcher, and the theme toggle
         ui/          The UI kit: components with no domain knowledge
-        components/  Shared components that know the domain
-        api.ts       Typed API client
-        auth.ts      Cognito sign-in (passkey, password, hosted-page fallback) + passkey registration + token refresh
-        ...
+        components/  PageHeader, SaveBar, and LeaveDialog
+        hooks/       useAsyncData, useDraftMap, useLeaveGuard, and useSavedFlash
+        styles/      The tokens, the base styles, the fonts, and the type and table styles
+        auth.ts      The sign-in through /api/auth/*, the tokens in memory, and the passkey registration
+        config.ts    config.json
+        apps.ts      The apps of CorderoHQ, and the rule of the app switcher
+        validate.ts  The checks that the API parsers use
+        theme.ts     The light and dark theme
+    personal-finance/    React + TypeScript frontend (Vite)
+        src/
+            features/    The pages, one folder for each page
+            app/         The finance shell (the links and the dev tools) and the routes
+            ui/          The month picker
+            components/  Components that know the finance domain
+            api.ts       Typed API client
+            ...
 lambda/src/corderohq/
     personal_finance_handler.py  Lambda entrypoint + HTTP routing
     scheduled_densify.py   Lambda that the monthly schedule calls (see Densification)
@@ -73,14 +85,16 @@ lambda/src/corderohq/
                            One file for each table; the file name matches the table name
 infra/lib/
     personal-finance-dynamodb-stack.ts   DynamoDB tables
-    personal-finance-web-stack.ts        Cognito client, Lambda, API Gateway, CloudFront
+    personal-finance-web-stack.ts        Lambda, API Gateway, CloudFront
+    platform-auth-stack.ts               The Cognito client and the groups of each stage
 ```
 
 ## Infrastructure Overview
 
 Two CDK stacks hold this app. They build on `DnsStack`, which holds the single `corderohq.com`
-hosted zone, and on the shared `PlatformStack`, which holds the TLS certificate, the Cognito
-user pool, and the `corderohq-alerts` SNS topic.
+hosted zone, on the shared `PlatformStack`, which holds the TLS certificate, the Cognito user pool,
+and the `corderohq-alerts` SNS topic, and on `Platform-{stage}-AuthStack`, which holds the Cognito
+client and the groups of the stage.
 
 Both prod Lambda functions have a CloudWatch alarm on the `Errors` metric, and each alarm
 publishes to that shared topic. The dev stage has no alarm, because a dev failure is normal
@@ -93,27 +107,28 @@ This stack owns the DynamoDB tables. It stays separate from the web stack, so th
 app puts no data at risk. Every table bills for each request, and every table has point-in-time
 recovery. The removal policy is `RETAIN` in prod, and `DESTROY` in dev.
 
+### Platform-{stage}-AuthStack
+
+Every site of a stage uses one Cognito app client, `corderohq-web-{stage}`, with no client secret.
+The client permits `USER_AUTH` for the passkey sign-in, `USER_PASSWORD_AUTH` for the password
+sign-in, and the authorization-code flow with PKCE for the hosted page. Its OAuth scopes include
+`aws.cognito.signin.user.admin`, so that a token from the hosted page can register a passkey. Its
+callback URLs list every site of the stage, and on dev the localhost ports.
+
+The stack also makes the Cognito groups of the stage. `all-access-{stage}` opens every app of the
+stage. The API refuses a user who is in no group for the app.
+
 ### PersonalFinanceWebStack
 
-The app layer. It makes a Cognito app client with no client secret. The client permits `USER_AUTH`
-for the passkey sign-in, `USER_PASSWORD_AUTH` for the password sign-in, and the authorization-code
-flow with PKCE for the hosted page. Its OAuth scopes include `aws.cognito.signin.user.admin`, so
-that a token from the hosted page can register a passkey. It also
-makes a Lambda handler in Python 3.13, which can read and write DynamoDB and can call SSM
+The app layer. It makes a Lambda handler in Python 3.13, which can read and write DynamoDB and can call SSM
 `GetParameter`. It then makes an API Gateway HTTP API with a Cognito JWT authorizer, and a
 CloudFront distribution. That distribution serves both the React frontend and the API.
 
-The CloudFront distribution has three behaviors:
+The CloudFront distribution has two behaviors:
 
 - **Default** → the S3 origin, which serves the static React build. The cache is off in dev.
-- **`/api/*`** → the API Gateway origin. It forwards every viewer header, so that the
-  `Authorization` Bearer token reaches the Lambda. The cache is off.
-- **`/oauth2/*`** → the Cognito hosted-UI domain origin. The cache is off.
-
-`/oauth2/*` goes through CloudFront on purpose. Cognito then shares an origin with the app, so the
-code exchange after the hosted page can use the cookies and headers of that origin. No CORS is
-necessary. The sign-in page and the token refresh call the Cognito API directly
-(`cognito-idp.{region}.amazonaws.com`), and that API permits CORS.
+- **`/api/*`** → the API Gateway origin. It forwards every viewer header and every cookie, so that
+  the `Authorization` Bearer token and the refresh cookie reach the Lambda. The cache is off.
 
 ### How They Connect
 
@@ -122,9 +137,11 @@ DnsStack (corderohq.com hosted zone)
     |
     +-- PlatformStack (shared TLS cert, shared Cognito User Pool)
             |
+            +-- Platform-{stage}-AuthStack (Cognito client, Cognito groups)
+            |       |
             +-- PersonalFinanceDynamoDbStack (DynamoDB tables)
             |       |
-            +-------+-- PersonalFinanceWebStack (Cognito client, Lambda, API Gateway, CloudFront)
+            +-------+-- PersonalFinanceWebStack (Lambda, API Gateway, CloudFront)
 ```
 
 ## Data Model (DynamoDB)
@@ -378,30 +395,37 @@ believe the check is complete.
 ```
 Browser --> CloudFront --> S3 (React app)
                 |
-                +--> /api/*    --> API Gateway --> Lambda (budget_handler.handler)
+                +--> /api/*      --> API Gateway --> Lambda (personal_finance_handler.handler)
                 |     (JWT auth via Cognito User Pool authorizer)
                 |
-                +--> /oauth2/* --> Cognito hosted UI (same-origin)
+                +--> /api/auth/* --> API Gateway --> the same Lambda (no authorizer)
 ```
 
-The frontend signs the user in on its own page, `/login`. The default sign-in uses a passkey. The
-page sends the email to the Cognito API with `InitiateAuth` (`USER_AUTH`, with
-`PREFERRED_CHALLENGE` set to `WEB_AUTHN`). Cognito answers with the `WEB_AUTHN` challenge and the
-options for the browser. The browser asks the user for the passkey, and the page sends the signed
-answer with `RespondToAuthChallenge`. Cognito then returns the tokens. A passkey counts as MFA, so
-no TOTP code is necessary.
+The frontend signs the user in on its own page, `/login`. The page never calls Cognito for a
+sign-in. It calls the sign-in routes of the API, `POST /api/auth/*`, and the Lambda calls Cognito.
+Only the server can set an HttpOnly cookie, so every step that returns a refresh token goes through
+these routes. The routes are in `corderohq/auth_routes.py`, and every API of the platform uses them.
+See **The sign-in routes** below.
+
+The default sign-in uses a passkey. `/api/auth/passkey/start` calls `InitiateAuth` (`USER_AUTH`,
+with `PREFERRED_CHALLENGE` set to `WEB_AUTHN`), and returns the options for the browser. The browser
+asks the user for the passkey, and the page sends the signed answer to `/api/auth/passkey/finish`,
+which calls `RespondToAuthChallenge`. A passkey counts as MFA, so no TOTP code is necessary. A
+passkey works only on `corderohq.com` and its subdomains, so on `localhost` the page starts with the
+password.
 
 Cognito needs the user name to start a passkey sign-in. It has no flow that finds the user from the
 passkey. So after a good sign-in, the page keeps the email in `localStorage`. On the next visit, the
 page shows "Sign in as ..." and one button. "Use a different account" clears the stored email.
 
-A small "Sign in with Password" link in the footer opens the password sign-in. The page sends the
-email and the password with `InitiateAuth` (`USER_PASSWORD_AUTH`). Cognito answers with the
-`SOFTWARE_TOKEN_MFA` challenge, and the page sends the TOTP code with `RespondToAuthChallenge`.
+A small "Sign in with Password" link in the footer opens the password sign-in.
+`/api/auth/sign-in` sends the email and the password with `InitiateAuth` (`USER_PASSWORD_AUTH`).
+Cognito answers with the `SOFTWARE_TOKEN_MFA` challenge, and `/api/auth/code` sends the TOTP code
+with `RespondToAuthChallenge`.
 
-A signed-in user adds a passkey with "Add a passkey" in the sidebar. The app calls
-`StartWebAuthnRegistration`, the browser makes the passkey, and the app sends it to
-`CompleteWebAuthnRegistration`.
+A signed-in user adds a passkey with "Add a passkey" in the sidebar. This needs only the access
+token, so the browser calls Cognito directly: `StartWebAuthnRegistration`, then the browser makes
+the passkey, then `CompleteWebAuthnRegistration`.
 
 The user pool needs three settings for passkeys, all in `PlatformStack`:
 
@@ -418,18 +442,55 @@ The user pool needs three settings for passkeys, all in `PlatformStack`:
 Three rare steps have no screen in the app: the first sign-in with a temporary password
 (`NEW_PASSWORD_REQUIRED`), the TOTP setup (`MFA_SETUP`), and a password reset
 (`PasswordResetRequiredException`). For these, the app sends the user to the Cognito hosted page. It
-uses the authorization-code flow with PKCE, and `/callback` exchanges the code for the tokens. The
-user types the email and the password again there.
+uses the authorization-code flow with PKCE. `/callback` sends the code and the PKCE verifier to
+`/api/auth/callback`, and the Lambda exchanges them at the `/oauth2/token` endpoint of the hosted
+page. The user types the email and the password again there.
 
-The app keeps the tokens in `sessionStorage`. It sends the access token on each API call, as
-`Authorization: Bearer ...`. Near the expiry it gets new tokens with `REFRESH_TOKEN_AUTH`, and it
-permits only one such request at a time. Without a session, each page of the shell goes to `/login`,
-and the sign-in comes back to that page. The sign-out revokes the refresh token, and then goes
-through the Cognito logout page, which clears the session of the hosted page.
+### The sign-in routes
+
+| Route | What it does |
+|---|---|
+| `POST /api/auth/sign-in` | `InitiateAuth` with `USER_PASSWORD_AUTH`. Returns the code step, or the hosted-page step. |
+| `POST /api/auth/code` | `RespondToAuthChallenge` with the TOTP code. |
+| `POST /api/auth/passkey/start` | `InitiateAuth` with `USER_AUTH` and `WEB_AUTHN`. Returns the options for the browser prompt. |
+| `POST /api/auth/passkey/finish` | `RespondToAuthChallenge` with the signed passkey answer. |
+| `POST /api/auth/callback` | Exchanges the code of the hosted page at `/oauth2/token`, with the PKCE verifier. |
+| `POST /api/auth/refresh` | `InitiateAuth` with `REFRESH_TOKEN_AUTH` and the refresh token of the cookie. |
+| `POST /api/auth/sign-out` | `RevokeToken` on the refresh token of the cookie, and clears the cookie. |
+
+- **The cookie.** A finished sign-in sets `chq-refresh-{stage}` to the refresh token, on
+  `.corderohq.com`, with `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`, and a
+  `Max-Age` of one day, the same as the refresh token validity of the client. The page script
+  cannot read it. Every site of the stage uses the same Cognito client, so the cookie works on
+  every site of the stage.
+- **The tokens in the page.** The response holds the access token and the ID token, and never the
+  refresh token. The page keeps them in memory only. Before the first render, `main.tsx` calls
+  `/api/auth/refresh`. A reload, or a visit from another site of the stage, therefore needs no new
+  sign-in.
+- **The access check.** A sign-in sets the cookie only if the groups in the access token open this
+  app on this stage (`groups_grant_access` in `access.py`). Else the route returns `403` with the
+  type `NoAccess`, and it revokes the new refresh token. A refresh for a user with no access to this
+  app also returns `403`, but the cookie stays, because it can still open another app of the stage.
+- **No authorizer, and JSON only.** API Gateway sends these routes with no JWT authorizer, because
+  the user has no token yet. The handler sends `/api/auth/*` to `auth_routes.py` before its own
+  access check. Each route accepts only `POST` with `Content-Type: application/json`. A form on
+  another site cannot send that, so it cannot make a call with the cookie.
+- **Errors.** A refusal returns `{type, message}`. `type` is the Cognito error name, such as
+  `NotAuthorizedException`, or `NoAccess`, `NoSession`, `PasskeyUnavailable`, or
+  `TokenExchangeFailed`. The sign-in page reads `type` to choose its message.
+- **Local dev.** The Vite proxy removes the domain of the cookie with `cookieDomainRewrite`, so the
+  browser keeps it for `localhost`. A browser accepts a `Secure` cookie on `http://localhost`.
+
+The app sends the access token on each API call, as `Authorization: Bearer ...`. Near the expiry it
+calls `/api/auth/refresh`, and it permits only one such request at a time. Without a session, each
+page of the shell goes to `/login`, and the sign-in comes back to that page. The sign-out calls
+`/api/auth/sign-out`, which signs the user out of every site of the stage. Then it goes through the
+Cognito logout page, which clears the session of the hosted page.
 
 ## API Routes (Lambda)
 
-Every route needs a JWT, and every route sits under `/api`. The handler reads
+Every route sits under `/api`. Every route needs a JWT, except the sign-in routes under
+`/api/auth/` (see **The sign-in routes**). The handler reads
 `(method, rawPath)`, and sends each request to a private function.
 
 The server checks each request in full, because a client can send any body. A body that is not a
@@ -502,7 +563,7 @@ real date, as YYYY-MM-DD, and two rows of one commit must not have the same fing
 |        |                                          | deactivation are NOT restored.     |
 +--------+------------------------------------------+------------------------------------+
 | DELETE | /api/categories/{id}                     | Hard delete. Admin-only            |
-|        |                                          | (budget-admin-{stage} group claim  |
+|        |                                          | (personal-finance-admin-{stage} group claim  |
 |        |                                          | required). Cascade-deletes the     |
 |        |                                          | Category row, every Budget row     |
 |        |                                          | referencing it (all year-months,   |
@@ -745,8 +806,8 @@ a time.
 
 ### Admin override
 
-The override is a Cognito user pool group, named `budget-admin-{stage}` — for example
-`budget-admin-dev` and `budget-admin-prod`. The name holds the stage on purpose, so that an admin
+The override is a Cognito user pool group, named `personal-finance-admin-{stage}` — for example
+`personal-finance-admin-dev` and `personal-finance-admin-prod`. The name holds the stage on purpose, so that an admin
 in dev is not an admin in prod. The Lambda reads its `STAGE` environment variable, and it builds
 the group name it expects on each request.
 
@@ -754,7 +815,7 @@ The API Gateway JWT authorizer puts the `cognito:groups` claim from the access t
 Lambda event. The handler then does these steps:
 
 1. It reads `override: true` from the request body. The default is `false`.
-2. If `override` is true, it looks for `budget-admin-{STAGE}` in `cognito:groups`. If that group is
+2. If `override` is true, it looks for `personal-finance-admin-{STAGE}` in `cognito:groups`. If that group is
    absent, it returns `403`.
 3. If the group is present, it skips the editability check, for this one request only.
 4. For a write to a budget target, through `/replace` or `/update`, it sets `override: true` on every
@@ -1380,11 +1441,11 @@ historical record. Do not use it for "I no longer want to budget this". Deactiva
 
 ### Access
 
-Only an admin can do this. The handler checks the `budget-admin-{stage}` claim on each call. There
+Only an admin can do this. The handler checks the `personal-finance-admin-{stage}` claim on each call. There
 is no `override` flag. The admin group alone gives the right.
 
 The Arrange mode of Allocations does not offer the hard delete. Only the Admin page does. The
-sidebar shows the Admin item only when the JWT carries the `budget-admin-{stage}` claim, and the
+sidebar shows the Admin item only when the JWT carries the `personal-finance-admin-{stage}` claim, and the
 Admin page shows "Admin only" to any other user.
 
 ### Pre-flight (dry run)
@@ -1421,7 +1482,7 @@ Body: {
 
 What the handler does:
 
-1. It checks the `budget-admin-{stage}` claim. If the claim is absent, it returns `403`.
+1. It checks the `personal-finance-admin-{stage}` claim. If the claim is absent, it returns `403`.
 2. It checks three things: `confirm` is `true`, `confirmName` equals the current `Category.name`,
    and `explanation` is not empty. If any check fails, it returns `400`.
 3. It then does these four steps as one operation:
@@ -1472,7 +1533,7 @@ JWT claim, see **Editability and the Admin Override > Admin override**, above.
 
 ### Bootstrap
 
-The CDK makes the `budget-admin-{stage}` Cognito group in the stack that holds the user pool. The
+The CDK makes the `personal-finance-admin-{stage}` Cognito group in `Platform-{stage}-AuthStack`. The
 group is **empty after a deploy**. The person who deploys adds themselves, and anyone else who
 needs admin rights, with this command:
 
@@ -1480,7 +1541,7 @@ needs admin rights, with this command:
 aws cognito-idp admin-add-user-to-group \
   --user-pool-id <pool-id> \
   --username <email> \
-  --group-name budget-admin-{stage}
+  --group-name personal-finance-admin-{stage}
 ```
 
 The new admin must sign out and sign in again. The new JWT then carries the `cognito:groups` claim.
@@ -1489,7 +1550,7 @@ the correct tool for it.
 
 ### Session model
 
-The app shows a **Use admin override** button **only when the JWT carries `budget-admin-{stage}`**.
+The app shows a **Use admin override** button **only when the JWT carries `personal-finance-admin-{stage}`**.
 The button is in the "Locked month" banner of each page. The override has two states: Off, which is
 the default, and On. The pressed button says "Override on".
 
@@ -1508,8 +1569,8 @@ The pressed button, in the warn colour, shows that the override is on. It is on 
 override applies to. The override ends at each change of page or month, so it cannot stay on by
 mistake.
 
-A user in `budget-admin-dev` is an admin in dev only. To make that user an admin in prod, someone
-must add them to `budget-admin-prod` as well. The server enforces this. The Lambda reads its
+A user in `personal-finance-admin-dev` is an admin in dev only. To make that user an admin in prod, someone
+must add them to `personal-finance-admin-prod` as well. The server enforces this. The Lambda reads its
 `STAGE` environment variable on each request. It then rejects an override or a hard delete when the
 JWT does not carry the group for that stage.
 
@@ -1686,7 +1747,7 @@ What the handler does:
 1. It runs `editability(row.transactionDate.yearMonth, now)` for every row.
 2. If any row is LOCKED, and no override applies, the response is `409 Conflict`. It reports the
    fault on each row, and the app **writes no rows**. An override does not apply when the client
-   did not ask for one, or when the JWT has no `budget-admin-{stage}` claim.
+   did not ask for one, or when the JWT has no `personal-finance-admin-{stage}` claim.
 3. If every row passes, or an override applies, the app writes every row. It writes to the
    Transactions table with `BatchWriteItem`. If the retries for a part-written batch run out, the
    request returns `500`.
@@ -1724,6 +1785,12 @@ the path for a CSV commit.
 | INCOME_SOURCE_TABLE_NAME    | DynamoDB IncomeSource table       |
 | PLANNED_INCOME_TABLE_NAME   | DynamoDB PlannedIncome table      |
 | SSM_API_KEY_PARAM           | SSM path to the Anthropic API key |
+| APP_NAME                    | "personal-finance", for the       |
+|                             | access check of the groups        |
+| COGNITO_CLIENT_ID           | The Cognito client of the stage,  |
+|                             | for the sign-in routes            |
+| COGNITO_HOSTED_ORIGIN       | The origin of the hosted page,    |
+|                             | for the code exchange             |
 +-----------------------------+-----------------------------------+
 ```
 
@@ -1739,11 +1806,22 @@ is absent or blank.
 React and TypeScript, built by Vite. The router is React Router 8 (`react-router`), as a data router
 (`createBrowserRouter`), because the leave guard needs `useBlocker`.
 
+The code that every app uses is in `web/shared/src/`, the package `@corderohq/shared`. The app imports
+it as `@corderohq/shared/...`. A Vite alias and a TypeScript `paths` entry point that name at the
+source, so Vite compiles the shared code as a part of the app, and the shared package has no build.
+In the list below, `ui/`, `styles/`, `hooks/`, `theme.ts`, `auth.ts`, the sign-in pages, and the
+general components are in `web/shared/src/`.
+
 - `App.tsx` builds the router from `app/routes.tsx`. `AdminProvider` wraps the router.
-- `app/AppShell.tsx` is the shell: the sidebar (`app/SidebarNav.tsx`) and the main area. The sidebar
-  footer holds the theme button, the email of the user, and "Sign out". The dev banner is a thin
-  strip above the shell, in dev only.
-- `app/theme.ts` stores the theme in `localStorage["chq-theme"]` and sets `data-theme` on `<html>`.
+- `app/FinanceShell.tsx` gives the finance links to the shared shell, `shell/AppShell.tsx`. The
+  shell has the sidebar and the main area. The sidebar starts with the app switcher, and its footer
+  holds the name of the user, the theme button, "Add a passkey", and "Sign out". The dev banner is a
+  thin strip above the shell, in dev only.
+- The app switcher (`shell/AppSwitcher.tsx`) is the CorderoHQ brand as a button. It lists the
+  current app and each other app of the stage that the groups of the user open
+  (`all-access-{stage}` or `{app}-{stage}`), with a link to its site. The URLs come from `appUrls`
+  in `config.json`. The shared sign-in of the stage signs the user in on the other site.
+- `theme.ts` stores the theme in `localStorage["chq-theme"]` and sets `data-theme` on `<html>`.
   The default is light. `main.tsx` sets it before React renders.
 - `styles/tokens.css` holds each design value as a CSS custom property, for both themes.
   `styles/base.css` holds the reset, the body font, and the focus ring. `styles/fonts.css` declares
@@ -1764,26 +1842,28 @@ React and TypeScript, built by Vite. The router is React Router 8 (`react-router
 The shared parts of the new pages:
 
 - `ui/` holds the primitives with no domain knowledge: `Button`, `IconButton`, `Icon`, `Field`,
-  `TextInput`, `Select`, `MoneyInput`, `MonthPicker`, `ChoiceTile`, `SegmentedControl`, `Switch`,
+  `TextInput`, `Select`, `MoneyInput`, `ChoiceTile`, `SegmentedControl`, `Switch`,
   `Tag`, `Toggletip`, `Kpi`, `ProgressBar`, `EmptyState`, `InlineConfirm`, `ErrorNotice`,
-  `Pagination`, and `MoveButtons`.
-- `components/` holds the parts that know the domain: `PageHeader`, `MonthStepper`,
-  `MonthStateTag`, `LockedMonthBanner`, `SaveBar`, `LeaveDialog`, `Money`, and `CarryMarker` (the
+  `Pagination`, and `MoveButtons`. `MonthPicker` uses the finance month rules, so it stays in the
+  `ui/` folder of the finance app.
+- `PageHeader`, `SaveBar`, and `LeaveDialog` are in the shared `components/`. The finance
+  `components/` holds the parts that know the domain: `MonthStepper`,
+  `MonthStateTag`, `LockedMonthBanner`, `Money`, and `CarryMarker` (the
   pin or arrow icon before an amount: "This month only" or "Changes here, carries forward").
 - `features/` holds the new pages, one folder for each page. A pure `*.logic.ts` file next to the
   page holds its rules. `features/summary/` is the Summary page. `features/allocations/` is the
   Allocations page, with its two modes: Allocate (`AllocateView`) and Arrange (`ArrangeView`).
   `features/shared/groupCategories.ts` puts category rows into their groups, in the order of the
   groups and of the categories, and `features/shared/carryMarker.ts` holds the rule for the marker.
-- `hooks/` holds `useAsyncData` (the data of a page), `useDraftMap` (a draft for each changed row),
-  `useSavedFlash` (the "Saved …" message), `useLeaveGuard` (the question before the user leaves a
-  page with unsaved work), and `useMonthParam`.
+- The shared `hooks/` holds `useAsyncData` (the data of a page), `useDraftMap` (a draft for each
+  changed row), `useSavedFlash` (the "Saved …" message), and `useLeaveGuard` (the question before the
+  user leaves a page with unsaved work). `useMonthParam` stays in the finance `hooks/`.
 - In dev, `/kit` shows each shared part in each state, in both themes. The sidebar has a "UI kit"
   link in dev only.
 
 The unit tests use Vitest. They test only pure modules, such as `format.ts`, `hooks/draftMap.ts`,
 and the `*.logic.ts` files.
-Run `npm test` from `web/personal-finance/`.
+Run `npm test` from `web/`. It runs the tests of each package of the workspace.
 
 The routes:
 
@@ -1808,9 +1888,9 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-Each page is in `features/`. `app/SignInPage.tsx` is the sign-in page, and `app/CallbackPage.tsx`
-finishes a sign-in on the hosted page. They and `app/ConfigError.tsx`, the screen when
-`config.json` does not load, are outside the app shell. `app/RequireAuth.tsx` sends a user with no
+Each page is in `features/`. The shared `pages/SignInPage.tsx` is the sign-in page, and `pages/CallbackPage.tsx`
+finishes a sign-in on the hosted page. They and `pages/ConfigError.tsx`, the screen when
+`config.json` does not load, are outside the app shell. `pages/RequireAuth.tsx` sends a user with no
 session from the shell to the sign-in page. In
 dev mode, `components/DevBanner` and `components/DevSimulationInfoModal` control and explain the
 simulated date.
@@ -1878,7 +1958,7 @@ The CDK stack sends the build output to S3 with a `BucketDeployment`. That step 
 `config.json` beside it, which holds the Cognito domain, the Cognito region, the client ID, and the
 stage. One bundle
 therefore works in every stage. The stage value is what lets the frontend build the
-`budget-admin-{stage}` group name it expects.
+`personal-finance-admin-{stage}` group name it expects.
 
 ### Own-value indicator
 
@@ -1909,7 +1989,7 @@ library is large. See **The household note**.
 
 ### Admin page
 
-`features/admin/AdminPage` holds the hard delete of a category, for a budget-admin user only. It
+`features/admin/AdminPage` holds the hard delete of a category, for an admin only. It
 shows the deletion preview, asks for the exact name of the category and an explanation, and asks
 again before the delete. The server needs `confirm: true`, the exact name, and an explanation of at
 most 1,000 characters.
@@ -1927,8 +2007,8 @@ The Python unit tests are in `lambda/tests/`. These files hold the budget tests:
 
 The CDK in `infra/` has no tests.
 
-The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`. Run `npm test` from
-`web/personal-finance/`.
+The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/` and
+`web/shared/src/`. Run `npm test` from `web/`.
 
 ## Key Design Decisions
 
@@ -1991,8 +2071,8 @@ The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`
   Amplify package, and the gain is small for this app.
 - **The hosted page for the rare steps** — A new password, the TOTP setup, and a password reset
   happen rarely, so the app sends the user to the Cognito hosted page for them. The hosted page
-  uses the authorization-code flow with PKCE, with no client secret in the browser. Its
-  `/oauth2/*` path comes from the app's own origin, so the code exchange needs no CORS.
+  uses the authorization-code flow with PKCE, with no client secret in the browser. The Lambda
+  does the code exchange, so that it can set the refresh cookie.
 - **An LLM finds the columns** — It reads a CSV from any bank, and the app needs no parser for each
   one.
 - **An explanation for each budget change** — Every change writes an audit entry with a reason that
@@ -2003,13 +2083,13 @@ The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`
   user confirms, and the user can undo it. The hard delete is the admin operation for "this
   category should never have existed". It deletes every Budget row and every Transaction in all
   year-months, including the locked ones. It writes a `CATEGORY_HARD_DELETE` audit entry, and it
-  breaks Spec 2 for that category on purpose. It needs the `budget-admin-{stage}` group claim and a
+  breaks Spec 2 for that category on purpose. It needs the `personal-finance-admin-{stage}` group claim and a
   typed name, and only the Admin page offers it. Allocations cannot reach it.
 - **The server computes editability** — The app works out the lock state and the grace state from
   ET, on each request that changes data. A client can therefore never make the backend write to a
-  locked month. The `budget-admin-{stage}` group claim is the only way to get an override, and the
+  locked month. The `personal-finance-admin-{stage}` group claim is the only way to get an override, and the
   override flag means nothing without that claim.
-- **One admin group for each stage** — `budget-admin-dev` and `budget-admin-prod` are two separate
+- **One admin group for each stage** — `personal-finance-admin-dev` and `personal-finance-admin-prod` are two separate
   Cognito groups. An admin in dev is therefore not an admin in prod, even for the same person. This
   friction is deliberate, and someone must add the user to each group.
 - **The CSV commit checks the whole batch first** — The endpoint checks every row before it writes

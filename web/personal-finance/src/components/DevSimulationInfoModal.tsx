@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { IS_DEV } from "../dev";
-import Button from "../ui/Button";
+import { IS_DEV } from "@corderohq/shared/dev";
+import Button from "@corderohq/shared/ui/Button";
 import styles from "./DevSimulationInfoModal.module.css";
 
 const _LS_KEY = "personalFinance.devSimInfoShownAt";

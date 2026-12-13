@@ -27,7 +27,7 @@ read-only run (CI-style).
 
 Options:
   -p, --python       Only run Python checks (lambda/)
-  -t, --typescript   Only run TypeScript/JS checks (infra/, web/personal-finance/)
+  -t, --typescript   Only run TypeScript/JS checks (infra/, web/)
   -s, --synth        Also run \`cdk synth\` (opt-in; slow, skipped by default)
   -n, --no-fix       Don't autofix — just report. pytest, ty, tsc, vitest,
                      and cdk synth are always read-only and unaffected by this flag.
@@ -120,14 +120,13 @@ run_checks() {
             run "infra: prettier"       npx prettier "${PRETTIER_ARGS[@]}" .
         fi
 
-        # tsconfig.json here holds only project references and no files, so a plain
-        # `tsc --noEmit` checks nothing. `tsc -b` follows the references. Both referenced
-        # configs set noEmit, so it writes no output.
-        if enter "$ROOT/web/personal-finance"; then
-            run "personal-finance: tsc"      npx tsc -b
-            run "personal-finance: eslint"   npx eslint "${ESLINT_ARGS[@]}" .
-            run "personal-finance: prettier" npx prettier "${PRETTIER_ARGS[@]}" .
-            run "personal-finance: vitest"   npm test --silent
+        # web/ is one npm workspace. `npm run typecheck` and `npm test` run in each package
+        # (shared, personal-finance). ESLint and Prettier have one config for the whole workspace.
+        if enter "$ROOT/web"; then
+            run "web: tsc"       npm run typecheck --silent
+            run "web: eslint"    npx eslint "${ESLINT_ARGS[@]}" .
+            run "web: prettier"  npx prettier "${PRETTIER_ARGS[@]}" .
+            run "web: vitest"    npm test --silent
         fi
     fi
 
