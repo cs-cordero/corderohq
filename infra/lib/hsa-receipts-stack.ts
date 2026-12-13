@@ -28,8 +28,7 @@ interface HsaReceiptsStackProps extends cdk.StackProps {
  * The SES rule goes into the shared rule set `corderohq-inbound` of PlatformStack. That rule set is
  * active only after the cutover, so email to a stage works only after that.
  *
- * The prod mail domain keeps the SES identity that a person made by hand. Its MX and TXT records
- * stay in the legacy stack until the cutover. The dev mail domain gets a new identity here.
+ * Each stage gets its SES identity, its DKIM records, and its MX record here.
  *
  * AWS resources:
  * - SNS topic: hsa-notifications-{stage} (household results; the family subscribes by email)
@@ -42,9 +41,9 @@ interface HsaReceiptsStackProps extends cdk.StackProps {
  *   raw-emails/ + Lambda)
  * - S3 bucket policy statement (in the data stack): SES may write to raw-emails/
  * - Lambda permission: SES may invoke the receipt Lambda
- * - SES email identity (dev stage only): dev.hsa.corderohq.com (Easy DKIM)
- * - Route 53 CNAME records (dev stage only): the three DKIM records of dev.hsa.corderohq.com
- * - Route 53 MX record (dev stage only): dev.hsa.corderohq.com → inbound-smtp.us-east-1.amazonaws.com
+ * - SES email identity: {stage mail domain} (Easy DKIM; RETAIN in prod)
+ * - Route 53 CNAME records: the three DKIM records of {stage mail domain}
+ * - Route 53 MX record: {stage mail domain} → inbound-smtp.us-east-1.amazonaws.com
  */
 export class HsaReceiptsStack extends cdk.Stack {
     readonly handler: lambda.Function;
@@ -87,9 +86,7 @@ export class HsaReceiptsStack extends cdk.Stack {
             ],
         });
 
-        if (stage === "dev") {
-            this.createDevMailDomain(props.rootZone, stage);
-        }
+        this.createMailDomain(props.rootZone, stage);
     }
 
     private createLambda(props: HsaReceiptsStackProps, notificationTopic: sns.Topic): lambda.Function {
@@ -167,19 +164,23 @@ export class HsaReceiptsStack extends cdk.Stack {
     }
 
     /**
-     * The SES identity and the DNS records of the dev mail domain. SES receives mail only for a
-     * verified domain. Easy DKIM verifies it through the three CNAME records.
+     * The SES identity and the DNS records of the mail domain of the stage. SES receives mail only
+     * for a verified domain. Easy DKIM verifies it through the three CNAME records. The prod
+     * identity has RETAIN, so that a stack delete does not stop the mail.
      *
      * `Identity.publicHostedZone()` would verify the zone name, corderohq.com, and not the
      * subdomain. So the identity takes the domain name, and the records are made here. The record
      * names from SES are tokens with the full name, so the L1 record set takes them as they are.
      */
-    private createDevMailDomain(rootZone: route53.IHostedZone, stage: Stage): void {
+    private createMailDomain(rootZone: route53.IHostedZone, stage: Stage): void {
         const mailDomain = hsaMailDomain(stage);
 
         const identity = new ses.EmailIdentity(this, "MailIdentity", {
             identity: ses.Identity.domain(mailDomain),
         });
+        if (stage === "prod") {
+            identity.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+        }
 
         const dkimRecords = [
             { id: "DkimRecord1", name: identity.dkimDnsTokenName1, value: identity.dkimDnsTokenValue1 },

@@ -4,8 +4,6 @@ import { DnsStack } from "./lib/dns-stack";
 import { HsaDataStack } from "./lib/hsa-data-stack";
 import { HsaReceiptsStack } from "./lib/hsa-receipts-stack";
 import { HsaWebStack } from "./lib/hsa-web-stack";
-import { LegacyHsaReceiptsStack } from "./lib/legacy/hsa-receipt-archiver-stack";
-import { LegacyHsaWebStack } from "./lib/legacy/hsa-web-stack";
 import { PersonalFinanceDynamoDbStack } from "./lib/personal-finance-dynamodb-stack";
 import { PersonalFinanceWebStack } from "./lib/personal-finance-web-stack";
 import { PlatformAuthStack } from "./lib/platform-auth-stack";
@@ -29,33 +27,6 @@ const platform = new PlatformStack(app, "PlatformStack", {
     rootZone: dns.rootZone,
 });
 platform.addStackDependency(dns);
-
-// The legacy HSA stacks. They hold the live prod HSA system until the cutover. Do not deploy
-// them: they bundle the current code, and a deploy would put the new code in the old system. They
-// stay here only because they import exports from PlatformStack. If they leave the app, the next
-// PlatformStack deploy tries to delete those exports, and CloudFormation refuses it.
-const legacyHsaReceipts = new LegacyHsaReceiptsStack(app, "HsaReceiptArchiverStack", {
-    env,
-    terminationProtection: true,
-    rootZone: dns.rootZone,
-    alertTopic: platform.alertTopic,
-});
-legacyHsaReceipts.addStackDependency(platform);
-
-const legacyHsaWeb = new LegacyHsaWebStack(app, "HsaWebStack", {
-    env,
-    terminationProtection: true,
-    userPool: platform.userPool,
-    assetsBucket: platform.assetsBucket,
-    distribution: platform.distribution,
-    dataBucket: legacyHsaReceipts.bucket,
-    processorFunction: legacyHsaReceipts.handler,
-    rootZone: dns.rootZone,
-    certificate: platform.certificate,
-    alertTopic: platform.alertTopic,
-});
-legacyHsaWeb.addStackDependency(platform);
-legacyHsaWeb.addStackDependency(legacyHsaReceipts);
 
 // The sign-in parts of one stage: the Cognito client that every site of the stage uses, and the
 // Cognito groups. The prod stack has termination protection, so that a `cdk destroy` by mistake
@@ -112,9 +83,6 @@ function createPersonalFinanceStacks(stage: Stage, auth: PlatformAuthStack): voi
 
 // The HSA app. Make one set of stacks for each stage. The prod stacks have termination protection,
 // so that a `cdk destroy` by mistake cannot remove the ledger or the receipts.
-//
-// The prod web stack waits for the cutover. The legacy distribution holds the name
-// hsa.corderohq.com until then, and CloudFront refuses a second distribution with that name.
 function createHsaStacks(stage: Stage, auth: PlatformAuthStack): void {
     const prefix = `Hsa-${stage}`;
     const terminationProtection = stage === "prod";
@@ -136,10 +104,6 @@ function createHsaStacks(stage: Stage, auth: PlatformAuthStack): void {
     });
     receipts.addStackDependency(platform);
     receipts.addStackDependency(data);
-
-    if (stage === "prod") {
-        return;
-    }
 
     const web = new HsaWebStack(app, `${prefix}-WebStack`, {
         env,

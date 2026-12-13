@@ -36,14 +36,11 @@ interface PlatformStackProps extends cdk.StackProps {
  * - Cognito User Pool Domain: auth.corderohq.com (custom domain)
  * - Route 53 A record: auth.corderohq.com → Cognito
  * - S3 bucket: corderohq-assets (static web assets, shared across apps)
- * - CloudFront Function: directory-index-rewrite (URL rewriting for clean paths)
  * - CloudFront Function: www-to-apex-redirect (301 www.corderohq.com → corderohq.com)
  * - CloudFront distribution: corderohq.com + www.corderohq.com → S3 /root/ (OAC, HTTPS redirect)
  * - Route 53 A record: corderohq.com → CloudFront
  * - Route 53 A record: www.corderohq.com → CloudFront
  * - S3 BucketDeployment: web/root/ → assets bucket root/ prefix (CloudFront invalidation)
- * - CloudFront distribution: hsa.corderohq.com → S3 /hsa/ (OAC, HTTPS redirect, /oauth2/* → Cognito proxy)
- * - Route 53 A record: hsa.corderohq.com → CloudFront
  * - SNS topic: corderohq-alerts (CloudWatch alarms, handler stack traces, AWS budget alerts)
  * - SNS topic policy: budgets.amazonaws.com may publish to corderohq-alerts
  * - Budget: corderohq-monthly-budget ($10 USD, whole account, alerts at 50/80/100% → alert topic)
@@ -52,8 +49,7 @@ interface PlatformStackProps extends cdk.StackProps {
  */
 export class PlatformStack extends cdk.Stack {
     userPool!: cognito.UserPool;
-    assetsBucket!: s3.Bucket;
-    distribution!: cloudfront.Distribution;
+    private assetsBucket!: s3.Bucket;
     certificate!: acm.Certificate;
     readonly alertTopic: sns.Topic;
     readonly inboundRuleSet: ses.ReceiptRuleSet;
@@ -207,7 +203,7 @@ export class PlatformStack extends cdk.Stack {
     }
 
     private createCloudFront(): void {
-        // The S3 bucket for the static pages that PlatformStack serves: hsa/ and root/.
+        // The S3 bucket for the static page that PlatformStack serves: root/.
         // An app with a CloudFront distribution of its own needs a bucket of its own. Origin
         // access control writes the distribution ARN into the bucket policy, and that would make
         // this stack depend on the app stack.
@@ -218,28 +214,8 @@ export class PlatformStack extends cdk.Stack {
             removalPolicy: cdk.RemovalPolicy.RETAIN,
         });
 
-        // A CloudFront function that rewrites a directory path, and a path with no extension.
-        const urlRewriteCode = [
-            "function handler(event) {",
-            "    var request = event.request;",
-            '    if (request.uri.endsWith("/")) {',
-            '        request.uri += "index.html";',
-            '    } else if (request.uri.lastIndexOf(".") <= request.uri.lastIndexOf("/")) {',
-            '        request.uri += ".html";',
-            "    }",
-            "    return request;",
-            "}",
-        ].join("\n");
-
-        const urlRewrite = new cloudfront.Function(this, "IndexRewriteFunction", {
-            functionName: "directory-index-rewrite",
-            code: cloudfront.FunctionCode.fromInline(urlRewriteCode),
-        });
-
-        // The apex serves one page, so it does not need the directory rewrite. It needs a
-        // redirect instead: www.corderohq.com must send the visitor to the naked domain. A
-        // behavior permits one viewer-request function only, so the apex gets a function of
-        // its own.
+        // The apex serves one page. It needs a redirect: www.corderohq.com must send the visitor to
+        // the naked domain.
         const wwwRedirectCode = [
             "function handler(event) {",
             "    var request = event.request;",
@@ -304,36 +280,6 @@ export class PlatformStack extends cdk.Stack {
             distribution: this.rootDistribution,
             distributionPaths: ["/*"],
         });
-
-        // The HSA distribution. It reads the assets bucket through origin access control.
-        this.distribution = new cloudfront.Distribution(this, "Distribution", {
-            comment: "corderohq.com web apps",
-            defaultBehavior: {
-                origin: origins.S3BucketOrigin.withOriginAccessControl(this.assetsBucket, {
-                    originPath: "/hsa",
-                }),
-                viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-                functionAssociations: [
-                    {
-                        function: urlRewrite,
-                        eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
-                    },
-                ],
-            },
-            additionalBehaviors: {
-                "/oauth2/*": {
-                    origin: new origins.HttpOrigin(AUTH_DOMAIN),
-                    viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-                    cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-                    originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-                    allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
-                },
-            },
-            defaultRootObject: "index.html",
-            priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
-            domainNames: [HSA_DOMAIN],
-            certificate: this.certificate,
-        });
     }
 
     private createApexRecord(rootZone: route53.IHostedZone): route53.ARecord {
@@ -359,12 +305,6 @@ export class PlatformStack extends cdk.Stack {
             zone: rootZone,
             recordName: AUTH_DOMAIN,
             target: route53.RecordTarget.fromAlias(new route53Targets.UserPoolDomainTarget(cognitoDomain)),
-        });
-
-        new route53.ARecord(this, "HsaCloudFrontAlias", {
-            zone: rootZone,
-            recordName: HSA_DOMAIN,
-            target: route53.RecordTarget.fromAlias(new route53Targets.CloudFrontTarget(this.distribution)),
         });
     }
 }

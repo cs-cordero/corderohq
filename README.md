@@ -42,14 +42,16 @@ Two facts about this account are unusual, and both are deliberate.
 `corderohq.com`, `*.corderohq.com`, `auth.corderohq.com`, `*.hsa.corderohq.com`, and
 `*.finance.corderohq.com`.
 
-The CDK app makes nine stacks:
+The CDK app makes these stacks:
 
 | Stack | What it holds |
 | --- | --- |
 | `DnsStack` | The hosted zone. Deploy this one first. |
-| `PlatformStack` | The shared certificate, the Cognito user pool, the landing page, and the HSA distribution |
-| `HsaReceiptArchiverStack` | SES receipt rules, the receipt Lambda, and the data bucket |
-| `HsaWebStack` | The HSA API and the HSA web assets |
+| `PlatformStack` | The shared certificate, the Cognito user pool, the landing page, the alert topic, and the shared SES rule set |
+| `Platform-{dev,prod}-AuthStack` | The Cognito client and the access groups of each stage |
+| `Hsa-{dev,prod}-DataStack` | The HSA receipts bucket of each stage: the ledger and the receipts |
+| `Hsa-{dev,prod}-ReceiptsStack` | The receipt Lambda, the SES rule, and the mail records of each stage |
+| `Hsa-{dev,prod}-WebStack` | The HSA API and the HSA site of each stage |
 | `PersonalFinance-{dev,prod}-DynamoDbStack` | The tables for each stage |
 | `PersonalFinance-{dev,prod}-WebStack` | The API, the Lambda, and the frontend for each stage |
 
@@ -93,9 +95,8 @@ cd lambda && uv run pytest
 **Build the frontends first.** The personal finance stack deploys `web/personal-finance/dist`, and
 the HSA web stack deploys `web/hsa/dist`, not the source. `npm run build` in `web/` builds both. If you skip the build, the deploy sends the previous build again.
 
-**Do not use `npx cdk deploy --all`.** The app still holds the two legacy HSA stacks. A deploy of
-them puts the new code in the live prod HSA system. Name the stacks that you deploy. See
-`docs/user_guide.md`.
+**Do not use `npx cdk deploy --all`.** It deploys every prod stack too. Name the stacks that you
+deploy, and deploy a prod stack only from main. See `docs/user_guide.md`.
 
 ```bash
 cd web && npm run build

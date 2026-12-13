@@ -29,10 +29,8 @@ npm install
 **Build the frontends first.** The personal finance stack sends `web/personal-finance/dist` to S3,
 and the HSA web stack sends `web/hsa/dist`, not the source. `npm run build` in `web/` builds both. If you skip the build, the deploy sends the previous build again.
 
-**Do not use `npx cdk deploy --all`.** The app still holds the two legacy HSA stacks,
-`HsaReceiptArchiverStack` and `HsaWebStack`. They run the live prod HSA system until the cutover.
-They bundle the current code, so a deploy of them puts the new code in the old system. Name the
-stacks that you deploy:
+**Do not use `npx cdk deploy --all`.** It deploys every prod stack too. Name the stacks that you
+deploy, and deploy a prod stack only from main:
 
 ```bash
 cd web && npm run build
@@ -43,8 +41,7 @@ npx cdk deploy "PersonalFinance-dev-*"
 npx cdk deploy "Hsa-dev-*"
 ```
 
-Use `prod` in place of `dev` for the prod stacks. The prod HSA stage has no web stack until the
-cutover.
+Use `prod` in place of `dev` for the prod stacks.
 
 The CDK does the rest. It builds the Lambdas, and that includes Ghostscript. It makes the AWS
 resources, sends the web UI, and sets the permissions. The Lambda builds run in Docker, because
