@@ -188,10 +188,6 @@ export class PlatformStack extends cdk.Stack {
                 requireSymbols: false,
                 tempPasswordValidity: cdk.Duration.days(1),
             },
-            deviceTracking: {
-                challengeRequiredOnNewDevice: true,
-                deviceOnlyRememberedOnUserPrompt: true,
-            },
             accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
             removalPolicy: cdk.RemovalPolicy.RETAIN,
             deletionProtection: true,

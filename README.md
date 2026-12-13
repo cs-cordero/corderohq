@@ -59,10 +59,10 @@ The CDK app makes nine stacks:
 infra/                     AWS CDK infrastructure (TypeScript)
 lambda/                    Lambda functions (Python 3.13)
 web/                       All frontend source
-    hsa/                   HSA Receipt Archiver web UI (HTML/CSS/JS)
+    hsa/                   HSA Receipts frontend (React + Vite + TypeScript)
     root/                  corderohq.com landing page (HTML/CSS)
     personal-finance/      Personal Finance frontend (React + Vite + TypeScript)
-    shared/                Assets that every frontend uses (the favicon)
+    shared/                @corderohq/shared: the shell, the sign-in, and the UI kit of the React apps, and the favicon
 docs/                      Documentation
 ```
 
@@ -91,7 +91,7 @@ cd lambda && uv run pytest
 ## Deploy
 
 **Build the frontends first.** The personal finance stack deploys `web/personal-finance/dist`, and
-not the source. If you skip the build, the deploy sends the previous build again.
+the HSA web stack deploys `web/hsa/dist`, not the source. `npm run build` in `web/` builds both. If you skip the build, the deploy sends the previous build again.
 
 **Do not use `npx cdk deploy --all`.** The app still holds the two legacy HSA stacks. A deploy of
 them puts the new code in the live prod HSA system. Name the stacks that you deploy. See

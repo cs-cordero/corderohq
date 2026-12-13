@@ -63,7 +63,7 @@ import {
     requireObject,
     requireString,
     stringArray,
-} from "./validate";
+} from "@corderohq/shared/validate";
 
 function parseCategoryNameHistoryEntry(raw: unknown): CategoryNameHistoryEntry {
     const obj = requireObject(raw, "CategoryNameHistoryEntry");

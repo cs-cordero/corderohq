@@ -39,17 +39,20 @@ transaction change — see **Audit scope**.
 web/                     One npm workspace for every web app
     shared/src/          @corderohq/shared: the code that every app uses
         pages/       The sign-in page, the sign-in callback, RequireAuth, and ConfigError
+        shell/       The shell of every app: the sidebar, the phone drawer, the app switcher, and the theme toggle
         ui/          The UI kit: components with no domain knowledge
         components/  PageHeader, SaveBar, and LeaveDialog
         hooks/       useAsyncData, useDraftMap, useLeaveGuard, and useSavedFlash
         styles/      The tokens, the base styles, the fonts, and the type and table styles
-        auth.ts      Cognito sign-in (passkey, password, hosted-page fallback) + passkey registration + token refresh
+        auth.ts      The sign-in through /api/auth/*, the tokens in memory, and the passkey registration
         config.ts    config.json
+        apps.ts      The apps of CorderoHQ, and the rule of the app switcher
+        validate.ts  The checks that the API parsers use
         theme.ts     The light and dark theme
     personal-finance/    React + TypeScript frontend (Vite)
         src/
             features/    The pages, one folder for each page
-            app/         The shell and the routes
+            app/         The finance shell (the links and the dev tools) and the routes
             ui/          The month picker
             components/  Components that know the finance domain
             api.ts       Typed API client
@@ -1810,9 +1813,14 @@ In the list below, `ui/`, `styles/`, `hooks/`, `theme.ts`, `auth.ts`, the sign-i
 general components are in `web/shared/src/`.
 
 - `App.tsx` builds the router from `app/routes.tsx`. `AdminProvider` wraps the router.
-- `app/AppShell.tsx` is the shell: the sidebar (`app/SidebarNav.tsx`) and the main area. The sidebar
-  footer holds the theme button, the email of the user, and "Sign out". The dev banner is a thin
-  strip above the shell, in dev only.
+- `app/FinanceShell.tsx` gives the finance links to the shared shell, `shell/AppShell.tsx`. The
+  shell has the sidebar and the main area. The sidebar starts with the app switcher, and its footer
+  holds the name of the user, the theme button, "Add a passkey", and "Sign out". The dev banner is a
+  thin strip above the shell, in dev only.
+- The app switcher (`shell/AppSwitcher.tsx`) is the CorderoHQ brand as a button. It lists the
+  current app and each other app of the stage that the groups of the user open
+  (`all-access-{stage}` or `{app}-{stage}`), with a link to its site. The URLs come from `appUrls`
+  in `config.json`. The shared sign-in of the stage signs the user in on the other site.
 - `theme.ts` stores the theme in `localStorage["chq-theme"]` and sets `data-theme` on `<html>`.
   The default is light. `main.tsx` sets it before React renders.
 - `styles/tokens.css` holds each design value as a CSS custom property, for both themes.
@@ -1880,9 +1888,9 @@ Allocations, Income, Transactions, and Record month read the month from `?month=
 (`hooks/useMonthParam.ts`). With no value, the month is the current month in ET. The sidebar links
 between Summary, Allocations, and Income keep the month.
 
-Each page is in `features/`. `app/SignInPage.tsx` is the sign-in page, and `app/CallbackPage.tsx`
-finishes a sign-in on the hosted page. They and `app/ConfigError.tsx`, the screen when
-`config.json` does not load, are outside the app shell. `app/RequireAuth.tsx` sends a user with no
+Each page is in `features/`. The shared `pages/SignInPage.tsx` is the sign-in page, and `pages/CallbackPage.tsx`
+finishes a sign-in on the hosted page. They and `pages/ConfigError.tsx`, the screen when
+`config.json` does not load, are outside the app shell. `pages/RequireAuth.tsx` sends a user with no
 session from the shell to the sign-in page. In
 dev mode, `components/DevBanner` and `components/DevSimulationInfoModal` control and explain the
 simulated date.

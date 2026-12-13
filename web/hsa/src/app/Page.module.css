@@ -1,0 +1,6 @@
+/* The column of a page: the header, then the content. */
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+}

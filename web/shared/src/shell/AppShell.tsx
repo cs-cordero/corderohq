@@ -1,26 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
-import { Outlet, useLocation } from "react-router";
-import { useAdmin } from "../admin";
-import { CognitoError, getCurrentUserName, isPasskeyCancelled, registerPasskey, signOut } from "@corderohq/shared/auth";
-import DevBanner from "../components/DevBanner";
-import DevSimulationInfoModal from "../components/DevSimulationInfoModal";
-import { readMonthParam } from "../hooks/useMonthParam";
-import Icon from "@corderohq/shared/ui/Icon";
-import { cx } from "@corderohq/shared/ui/cx";
-import SidebarNav from "./SidebarNav";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Outlet } from "react-router";
+import type { AppId } from "../apps";
+import { CognitoError, getCurrentUserName, isPasskeyCancelled, registerPasskey, signOut } from "../auth";
+import Icon from "../ui/Icon";
+import { cx } from "../ui/cx";
+import AppSwitcher from "./AppSwitcher";
+import SidebarNav, { type NavSection } from "./SidebarNav";
 import ThemeToggle from "./ThemeToggle";
 import styles from "./AppShell.module.css";
-
-// The admin override lasts for one page and one month. It goes off when the path or the month changes.
-// A change of `?view=` on Allocations keeps it, because the two modes are one page.
-function useOverrideReset(): void {
-    const { setAdminModeOn } = useAdmin();
-    const { pathname, search } = useLocation();
-    const month = readMonthParam(new URLSearchParams(search));
-    useEffect(() => {
-        setAdminModeOn(false);
-    }, [pathname, month, setAdminModeOn]);
-}
 
 // The width at and below which the sidebar becomes a drawer. AppShell.module.css uses the same value.
 const _NARROW_QUERY = "(max-width: 760px)";
@@ -52,8 +39,23 @@ function useDrawer(open: boolean, close: () => void) {
     return closeButton;
 }
 
-export default function AppShell() {
-    useOverrideReset();
+interface AppShellProps {
+    /** The app of this site. The app switcher marks it as the current app. */
+    appId: AppId;
+    /** The links of the sidebar. */
+    sections: readonly NavSection[];
+    /** The parts above the shell, such as a dev banner. */
+    before?: ReactNode;
+    /** True for a page with a wide table. The main area is then wider. */
+    wide?: boolean;
+}
+
+/**
+ * The shell of every CorderoHQ app: the sidebar with the app switcher, the links, and the account buttons, and the
+ * main area with the page. On a narrow screen a top bar replaces the sidebar, and its button opens the sidebar as a
+ * drawer.
+ */
+export default function AppShell({ appId, sections, before, wide = false }: AppShellProps) {
     const [menuOpen, setMenuOpen] = useState(false);
     // The result of the last "Add a passkey" click. Empty when there is nothing to show.
     const [passkeyStatus, setPasskeyStatus] = useState("");
@@ -86,13 +88,10 @@ export default function AppShell() {
             setAddingPasskey(false);
         }
     };
-    // Transactions and Import CSV have wide tables, so their main area is wider.
-    const wide = useLocation().pathname.startsWith("/transactions");
 
     return (
         <>
-            <DevSimulationInfoModal />
-            <DevBanner />
+            {before}
             <div className={styles.app}>
                 {/* The top bar shows only on a narrow screen. Its button opens the sidebar as a drawer. */}
                 <header className={styles.topBar}>
@@ -107,8 +106,7 @@ export default function AppShell() {
                     >
                         <Icon name="menu" size={22} />
                     </button>
-                    <img src="/favicon.svg" alt="" className={styles.topBarMark} />
-                    <div className={cx(styles.brand, styles.topBarBrand)}>CorderoHQ</div>
+                    <AppSwitcher current={appId} compact />
                 </header>
                 <nav
                     id="main-nav"
@@ -117,8 +115,7 @@ export default function AppShell() {
                     onClick={onNavClick}
                 >
                     <div className={styles.brandRow}>
-                        <img src="/favicon.svg" alt="" className={styles.brandMark} />
-                        <div className={styles.brand}>CorderoHQ</div>
+                        <AppSwitcher current={appId} />
                         <button
                             ref={closeButton}
                             type="button"
@@ -129,7 +126,7 @@ export default function AppShell() {
                             <Icon name="close" size={18} />
                         </button>
                     </div>
-                    <SidebarNav />
+                    <SidebarNav sections={sections} />
                     <div className={styles.navFoot}>
                         {userName && <div className={styles.signedIn}>Signed in · {userName}</div>}
                         <ThemeToggle />

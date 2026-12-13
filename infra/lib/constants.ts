@@ -45,6 +45,12 @@ export function hsaOrigin(stage: Stage): string {
     return `https://${hsaDomain(stage)}`;
 }
 
+// The URL of each app of the stage, for the app switcher in config.json. The keys are the app ids of
+// web/shared/src/apps.ts.
+export function appUrls(stage: Stage): Record<string, string> {
+    return { "personal-finance": personalFinanceOrigin(stage), hsa: hsaOrigin(stage) };
+}
+
 // The mail domain of the receipt address. It has the same name as the site. An MX record and an
 // A record can share a name.
 export function hsaMailDomain(stage: Stage): string {
