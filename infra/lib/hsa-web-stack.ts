@@ -18,11 +18,10 @@ import type { Construct } from "constructs";
 import { addLambdaErrorAlarm } from "./alarms";
 import type { Stage } from "./constants";
 import { createSpaRewriteFunction } from "./spa-rewrite";
-import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, hsaDomain } from "./constants";
+import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, appUrls, hsaDomain } from "./constants";
 
-// The folder that the frontend deployment reads. The React app does not exist yet, so a committed
-// placeholder page fills it. When the app exists, this path becomes "../web/hsa/dist".
-const _FRONTEND_DIR = "../web/hsa-placeholder";
+// The build of the React app. Run `npm run build` in web/ before a deploy.
+const _FRONTEND_DIR = "../web/hsa/dist";
 
 interface HsaWebStackProps extends cdk.StackProps {
     readonly stage: Stage;
@@ -54,8 +53,8 @@ interface HsaWebStackProps extends cdk.StackProps {
  * - CloudFront distribution: S3 origin (frontend) + API Gateway origin (/api/*)
  * - CloudFront Function: hsa-spa-rewrite-{stage} (sends each app route of the default behavior to /index.html)
  * - Route 53 A record: {stage domain} → CloudFront
- * - S3 BucketDeployment: the frontend folder → assets bucket (CloudFront invalidation in prod,
- *   config.json injection)
+ * - S3 BucketDeployment: web/hsa/dist → assets bucket (CloudFront invalidation in prod, config.json
+ *   injection)
  */
 export class HsaWebStack extends cdk.Stack {
     constructor(scope: Construct, id: string, props: HsaWebStackProps) {
@@ -272,6 +271,7 @@ export class HsaWebStack extends cdk.Stack {
                     cognitoRegion: this.region,
                     clientId: userPoolClient.userPoolClientId,
                     stage,
+                    appUrls: appUrls(stage),
                 }),
             ],
             destinationBucket: assetsBucket,

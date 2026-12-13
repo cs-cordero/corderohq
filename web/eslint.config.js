@@ -5,8 +5,8 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-    // hsa/ holds the old static HSA site until the React app replaces it.
-    { ignores: ["**/dist", "hsa", "hsa-placeholder", "root"] },
+    // root/ holds the static page of corderohq.com.
+    { ignores: ["**/dist", "root"] },
     {
         files: ["**/*.{ts,tsx}"],
         extends: [js.configs.recommended, tseslint.configs.recommended, reactHooks.configs.flat.recommended],

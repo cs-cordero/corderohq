@@ -20,7 +20,7 @@ import type { Construct } from "constructs";
 import { addLambdaErrorAlarm } from "./alarms";
 import type { Stage } from "./constants";
 import { createSpaRewriteFunction } from "./spa-rewrite";
-import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, personalFinanceDomain } from "./constants";
+import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, appUrls, personalFinanceDomain } from "./constants";
 
 interface PersonalFinanceWebStackProps extends cdk.StackProps {
     readonly stage: Stage;
@@ -443,6 +443,7 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                     cognitoRegion: this.region,
                     clientId: userPoolClient.userPoolClientId,
                     stage,
+                    appUrls: appUrls(stage),
                 }),
             ],
             destinationBucket: assetsBucket,

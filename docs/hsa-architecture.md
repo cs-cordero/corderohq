@@ -26,7 +26,7 @@ lambda/                 Lambda function code (Python 3.13)
     src/                Source code
     tests/              Unit tests
     scripts/            Scripts for the dev data of the personal finance app
-web/hsa/                Static web UI (HTML/CSS/JS)
+web/hsa/                React frontend (Vite), in the npm workspace of web/
 docs/                   Documentation
 ```
 
@@ -133,16 +133,22 @@ archiver/               Core archive logic
 ### `web/hsa/`
 
 ```
-index.html              Main page (ledger editor)
-upload.html             Receipt upload page
-callback.html           OAuth callback handler
-config.js               Environment configuration (domains, client ID)
-auth.js                 Sign-in and token management
-ledger.js               Ledger editor, in the style of a spreadsheet (AG Grid)
-upload.js               Receipt upload, and the result display
-styles.css              Shared styles
-favicon.svg             Symlink to web/shared/favicon.svg
+index.html              The page that loads the app
+vite.config.ts          The dev server on port 5175. It sends /api to the dev HSA API.
+config.dev.json         The config of the local dev server. Each deploy writes the real config.json.
+public/favicon.svg      Symlink to web/shared/favicon.svg
+src/
+    main.tsx            Loads the config, restores the session from the cookie, then renders
+    app/routes.tsx      The sign-in page, the callback, and the shell with the three pages
+    features/           The Ledger, Upload Receipt, and Drift Detector pages
+    api.ts              The typed client of the HSA API
+    parsers.ts          The checks of each API response, and the request bodies
+    types.ts            The types of the HSA API
 ```
+
+The shell, the app switcher, the sign-in page, and the UI kit come from `@corderohq/shared`
+(`web/shared/src/`). The finance app uses the same parts. The sign-in is the shared sign-in of the
+stage: see "The sign-in routes" in `personal-finance-architecture.md`.
 
 ### The receipt Lambda (`receipt_handler.py`)
 

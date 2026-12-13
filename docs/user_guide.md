@@ -27,7 +27,7 @@ npm install
 ## Deploy
 
 **Build the frontends first.** The personal finance stack sends `web/personal-finance/dist` to S3,
-and not the source. If you skip the build, the deploy sends the previous build again.
+and the HSA web stack sends `web/hsa/dist`, not the source. `npm run build` in `web/` builds both. If you skip the build, the deploy sends the previous build again.
 
 **Do not use `npx cdk deploy --all`.** The app still holds the two legacy HSA stacks,
 `HsaReceiptArchiverStack` and `HsaWebStack`. They run the live prod HSA system until the cutover.
@@ -232,10 +232,12 @@ npm run typecheck          # tsc
 
 ### Frontends
 
-`web/` is one npm workspace: `shared` and `personal-finance`. Run these from `web/`:
+`web/` is one npm workspace: `shared`, `personal-finance`, and `hsa`. Run these from `web/`:
 
 ```bash
 cd web
+npm run dev -w personal-finance   # the finance dev server on http://localhost:5174
+npm run dev -w hsa                # the HSA dev server on http://localhost:5175
 npm run typecheck
 npm run lint
 npm run format:check

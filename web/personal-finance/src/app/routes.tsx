@@ -16,7 +16,7 @@ import RecordMonthPage from "../features/record-month/RecordMonthPage";
 import SummaryPage from "../features/summary/SummaryPage";
 import AuditLogPage from "../features/audit-log/AuditLogPage";
 import TransactionsPage from "../features/transactions/TransactionsPage";
-import AppShell from "./AppShell";
+import FinanceShell from "./FinanceShell";
 
 // The admin provider mounts before the tokens exist. So after a sign-in, it reads the groups again.
 function FinanceSignInPage() {
@@ -47,7 +47,7 @@ export const ROUTES: RouteObject[] = [
         element: <RequireAuth />,
         children: [
             {
-                element: <AppShell />,
+                element: <FinanceShell />,
                 children: [
                     { index: true, element: <SummaryPage /> },
                     { path: "allocations", element: <AllocationsPage /> },

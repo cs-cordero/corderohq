@@ -1,0 +1,11 @@
+{
+    "cognitoDomain": "https://auth.corderohq.com",
+    "cognitoRegion": "us-east-1",
+    "clientId": "5lo5qg2rf78endd22b4j9ld5kl",
+    "stage": "dev",
+    "apiOrigin": "https://0c0urt0esb.execute-api.us-east-1.amazonaws.com",
+    "appUrls": {
+        "personal-finance": "http://localhost:5174",
+        "hsa": "http://localhost:5175"
+    }
+}
