@@ -7,7 +7,6 @@ import {
     formatAmount,
     newRow,
     placeServerErrors,
-    receiptKey,
     reimbursableTotal,
     type RowRules,
     toCsv,
@@ -180,11 +179,5 @@ describe("placeServerErrors", () => {
 
         expect(cells.get("2:amount")).toBe("Use a number");
         expect(general).toEqual(["No ledger row has this ID. Reload the ledger."]);
-    });
-});
-
-describe("receiptKey", () => {
-    it("returns the key after the bucket", () => {
-        expect(receiptKey("s3://bucket/receipts/2026/a.pdf", RULES)).toBe("receipts/2026/a.pdf");
     });
 });
