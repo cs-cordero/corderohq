@@ -1,0 +1,395 @@
+/* The Ledger page. The values come from HsaLedger.dc.html and MobileHsaLedger.dc.html. */
+
+.num {
+    font-variant-numeric: tabular-nums lining-nums;
+}
+
+.muted {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+.spacer {
+    flex: 1;
+}
+
+/* The reimbursable total at the right of the header. */
+.total {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.totalValue {
+    font-size: 26px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.search {
+    flex: 0 1 280px;
+    min-width: 0;
+    height: 40px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: var(--text-small);
+}
+
+.note {
+    color: var(--muted);
+    font-size: var(--text-small);
+}
+
+/* The desktop table. It scrolls inside its box, with the heads and the select column fixed. */
+.tableBox {
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--line);
+    overflow: auto;
+    max-height: calc(100vh - 300px);
+    min-height: 420px;
+}
+
+.table {
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.table th,
+.table td {
+    white-space: nowrap;
+}
+
+.head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    height: 40px;
+    padding: 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    font-weight: 400;
+    text-align: left;
+}
+
+.filterHead {
+    position: sticky;
+    top: 40px;
+    z-index: 3;
+    padding: 0 2px 6px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--ink);
+    font-weight: 400;
+}
+
+.selectCol {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    width: 44px;
+    padding: 0 0 0 4px;
+    background: var(--bg);
+}
+
+.head.selectCol,
+.filterHead.selectCol {
+    z-index: 4;
+}
+
+.right {
+    text-align: right;
+}
+
+.sortButton,
+.headLabel {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 40px;
+    padding: 0 8px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-label);
+    font-size: var(--label);
+    letter-spacing: 0.01em;
+    cursor: pointer;
+}
+
+.right .sortButton {
+    justify-content: flex-end;
+}
+
+.headLabel {
+    cursor: default;
+}
+
+.sortActive {
+    color: var(--ink);
+}
+
+.filter {
+    width: 100%;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: var(--text-small);
+}
+
+.filterOn {
+    border-color: var(--accent);
+}
+
+.check {
+    width: 16px;
+    height: 16px;
+    margin: 10px;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.table tbody tr:nth-child(even) td {
+    background: var(--stripe);
+}
+
+.table tbody tr.selectedRow td {
+    background: var(--tint);
+}
+
+.cellBox {
+    padding: 2px;
+    border-bottom: 1px solid var(--soft);
+}
+
+/* An edit field in a cell. It has no border until a hover, a change, or a problem. */
+.cell {
+    width: 100%;
+    height: 34px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+}
+
+select.cell {
+    appearance: none;
+    cursor: pointer;
+}
+
+.cell:hover {
+    border-color: var(--line);
+}
+
+.cell:focus {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+.changed {
+    background: var(--tint);
+}
+
+.invalid {
+    border-color: var(--warn);
+    background: var(--warn-bg);
+}
+
+.static {
+    display: block;
+    padding: 0 10px;
+    color: var(--muted);
+}
+
+.newMark {
+    color: var(--accent);
+}
+
+.warnText {
+    color: var(--warn);
+}
+
+.linkButton {
+    min-height: 34px;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--line);
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.noRows {
+    margin: 0;
+    padding: 24px 12px;
+    color: var(--muted);
+}
+
+/* The phone layout: one card for each row. */
+.cards {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--ink);
+}
+
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 0 8px;
+    border-bottom: 1px solid var(--line);
+}
+
+.cardTop {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.cardText {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-wrap: anywhere;
+}
+
+.cardProvider {
+    font-weight: 600;
+}
+
+.cardAmount {
+    font-size: 22px;
+    line-height: 1.15;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.cardTags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+}
+
+.tag {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-size: var(--text-small);
+}
+
+.mutedTag {
+    border-color: var(--line);
+    color: var(--muted);
+}
+
+.warnTag {
+    border-color: var(--warn);
+    color: var(--warn);
+}
+
+.cardForm {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 4px;
+    padding: 14px;
+    background: var(--hi);
+    border: 1px solid var(--line);
+}
+
+.formField {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.formLabel {
+    font-family: var(--font-label);
+    font-size: var(--label);
+    color: var(--muted);
+}
+
+.formControl {
+    width: 100%;
+    height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+}
+
+.formProblem {
+    color: var(--warn);
+    font-size: var(--text-small);
+}
+
+.removeButton {
+    align-self: flex-start;
+}
+
+.phoneFilters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+}
+
+.phoneFilters select {
+    min-width: 0;
+    height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+}
+
+.phoneSort {
+    grid-column: 1 / -1;
+}
+
+.narrowOnly {
+    display: none;
+}
+
+@media (max-width: 760px) {
+    .wideOnly,
+    .actions .wideOnly {
+        display: none;
+    }
+
+    .narrowOnly {
+        display: block;
+    }
+
+    .phoneFilters.narrowOnly {
+        display: grid;
+    }
+
+    .search {
+        flex: 1 1 100%;
+        height: 44px;
+    }
+}

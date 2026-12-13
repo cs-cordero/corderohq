@@ -138,6 +138,8 @@ class TestGetLedger:
         assert body["patients"] == ["ALEX", "SAM", "UNKNOWN"]
         assert "Lab/Imaging" in body["categories"]
         assert body["limits"]["max_receipt_bytes"] == MAX_RECEIPT_BYTES
+        assert body["receipt_uri_prefix"] == f"s3://{hsa_api_handler._BUCKET}/receipts/"
+        assert body["max_text_lengths"] == {"provider": 200, "description": 500, "notes": 1000}
 
 
 class TestPutLedger:
