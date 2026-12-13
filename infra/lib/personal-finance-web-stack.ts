@@ -20,7 +20,7 @@ import type { Construct } from "constructs";
 import { addLambdaErrorAlarm } from "./alarms";
 import type { Stage } from "./constants";
 import { createSpaRewriteFunction } from "./spa-rewrite";
-import { AUTH_DOMAIN, personalFinanceDomain } from "./constants";
+import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, personalFinanceDomain } from "./constants";
 
 interface PersonalFinanceWebStackProps extends cdk.StackProps {
     readonly stage: Stage;
@@ -60,9 +60,9 @@ interface PersonalFinanceWebStackProps extends cdk.StackProps {
  * - CloudWatch alarm (prod stage only): budget-scheduled-densify-prod-errors → shared alert topic
  * - API Gateway HTTP API: personal-finance-api-{stage} (Cognito JWT authorizer)
  * - Lambda permission: one for the whole HTTP API to invoke personal-finance-handler-{stage}
- * - API Gateway routes: /api/category-groups (+ /{groupId} rename / deactivate / reorder), /api/categories (+ /{categoryId} GET-preview / PUT / DELETE / reactivate / deactivate / reorder), /api/budget/{yearMonth} (+ /replace, /update, /later-changes), /api/transactions (+ /upload, /commit, /update, /delete), /api/income-sources (+ /reorder, /{incomeSourceId} PUT / deactivate / reactivate), /api/income/{yearMonth} (+ /replace, /update, /one-time), /api/summary, /api/audit-log, /api/profiles (GET / POST, + /{profileId} PUT / delete), /api/accounts (+ /reorder, /{accountId} PUT / deactivate / reactivate), /api/net-worth/history, /api/net-worth/{yearMonth} (GET / POST), /api/notes (GET / PUT)
+ * - API Gateway routes: /api/category-groups (+ /{groupId} rename / deactivate / reorder), /api/categories (+ /{categoryId} GET-preview / PUT / DELETE / reactivate / deactivate / reorder), /api/budget/{yearMonth} (+ /replace, /update, /later-changes), /api/transactions (+ /upload, /commit, /update, /delete), /api/income-sources (+ /reorder, /{incomeSourceId} PUT / deactivate / reactivate), /api/income/{yearMonth} (+ /replace, /update, /one-time), /api/summary, /api/audit-log, /api/profiles (GET / POST, + /{profileId} PUT / delete), /api/accounts (+ /reorder, /{accountId} PUT / deactivate / reactivate), /api/net-worth/history, /api/net-worth/{yearMonth} (GET / POST), /api/notes (GET / PUT), /api/auth/* (POST, no authorizer: sign-in, code, passkey/start, passkey/finish, callback, refresh, sign-out)
  * - S3 bucket: personal-finance-assets-{stage}-{account}-{region} (frontend assets)
- * - CloudFront distribution: S3 origin (frontend) + API Gateway origin (/api/*) + Cognito proxy (/oauth2/*)
+ * - CloudFront distribution: S3 origin (frontend) + API Gateway origin (/api/*)
  * - CloudFront Function: personal-finance-spa-rewrite-{stage} (sends each app route of the default behavior to /index.html)
  * - Route 53 A record: {stage domain} → CloudFront
  * - S3 BucketDeployment: web/personal-finance/dist → assets bucket (CloudFront invalidation, config.json injection)
@@ -141,6 +141,8 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                 SSM_API_KEY_PARAM: `/personal-finance/${stage}/anthropic-api-key`,
                 STAGE: stage,
                 APP_NAME: "personal-finance",
+                COGNITO_CLIENT_ID: props.userPoolClient.userPoolClientId,
+                COGNITO_HOSTED_ORIGIN: `https://${AUTH_DOMAIN}`,
             },
         });
 
@@ -352,6 +354,17 @@ export class PersonalFinanceWebStack extends cdk.Stack {
             });
         }
 
+        // The sign-in routes have no JWT authorizer, because the user has no token yet. The handler sends
+        // them to auth_routes.py, which accepts only POST with a JSON body.
+        for (const path of AUTH_ROUTE_PATHS) {
+            httpApi.addRoutes({
+                path,
+                methods: [apigatewayv2.HttpMethod.POST],
+                integration,
+                authorizer: new apigatewayv2.HttpNoneAuthorizer(),
+            });
+        }
+
         return httpApi;
     }
 
@@ -404,13 +417,6 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                     viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
                     cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
                     originRequestPolicy: apiOriginRequestPolicy,
-                    allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
-                },
-                "/oauth2/*": {
-                    origin: new origins.HttpOrigin(AUTH_DOMAIN),
-                    viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-                    cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-                    originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
                     allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
                 },
             },

@@ -52,18 +52,15 @@ export default defineConfig({
         // breaks the OAuth redirect with an invalid_request error.
         strictPort: true,
         proxy: {
-            // auth.ts POSTs /oauth2/token and api.ts hits /api/* as relative URLs because
-            // CloudFront proxies these to Cognito / API Gateway in prod. Mirror that here so
-            // login + API calls work in dev.
-            "/oauth2": {
-                target: "https://auth.corderohq.com",
-                changeOrigin: true,
-            },
+            // The app calls /api/* as a relative URL, because CloudFront sends it to API Gateway in
+            // prod. Mirror that here. The sign-in routes set the refresh cookie on .corderohq.com.
+            // The rewrite removes that domain, so the browser keeps the cookie for localhost.
             ...(apiOrigin && apiOrigin !== "FILL_ME_IN"
                 ? {
                       "/api": {
                           target: apiOrigin,
                           changeOrigin: true,
+                          cookieDomainRewrite: { "*": "" },
                       },
                   }
                 : {}),

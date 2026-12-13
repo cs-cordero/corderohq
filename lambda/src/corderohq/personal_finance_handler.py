@@ -17,6 +17,7 @@ from corderohq.accounts import (
     resolve_removed_asset_classes,
     validate_asset_class,
 )
+from corderohq.auth_routes import AuthSettings, handle_auth, is_auth_path
 from corderohq.aws.cognito import get_user_display_name
 from corderohq.aws.dynamodb import (
     NOTE_MAX_LENGTH,
@@ -111,6 +112,12 @@ _NOTE_TABLE = NoteTable(get_env_var("NOTE_TABLE_NAME"))
 _USER_POOL_ID = get_env_var("USER_POOL_ID")
 _STAGE = get_env_var("STAGE")
 _APP_NAME = get_env_var("APP_NAME")
+_AUTH_SETTINGS = AuthSettings(
+    client_id=get_env_var("COGNITO_CLIENT_ID"),
+    hosted_origin=get_env_var("COGNITO_HOSTED_ORIGIN"),
+    app_name=_APP_NAME,
+    stage=_STAGE,
+)
 # The text of the 400 for a CSV file with no row that the upload can read. The Import page then shows its empty state.
 NO_ROWS_MESSAGE = "The file has no transactions"
 
@@ -210,6 +217,10 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
         user = _extract_user(event)
         LOGGER.info("Request from %s: %s %s", user["email"] or user["sub"] or "unknown", method, path)
+
+        # The sign-in routes have no token yet. They check the access themselves before they set the cookie.
+        if is_auth_path(path):
+            return handle_auth(event, _AUTH_SETTINGS)
 
         # The access check comes before the route, so that a new route cannot skip it.
         if not has_app_access(event, _APP_NAME, _STAGE):

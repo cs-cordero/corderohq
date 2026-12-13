@@ -15,6 +15,8 @@ os.environ.setdefault("PROCESSOR_FUNCTION_NAME", "hsa-receipt-archiver-test")
 os.environ.setdefault("SSM_PATIENTS_PARAM", "/hsa/test/patients")
 os.environ.setdefault("APP_NAME", "hsa")
 os.environ.setdefault("STAGE", "test")
+os.environ.setdefault("COGNITO_CLIENT_ID", "test-client")
+os.environ.setdefault("COGNITO_HOSTED_ORIGIN", "https://auth.example.com")
 
 from corderohq import hsa_api_handler
 from corderohq.archiver.ledger_rows import LedgerRow, render_ledger
@@ -90,6 +92,18 @@ def _call(event: dict[str, Any]) -> tuple[int, Any]:
 
 
 class TestAccess:
+    @patch(
+        "corderohq.hsa_api_handler.handle_auth",
+        return_value={"statusCode": 200, "headers": {"Content-Type": "application/json"}, "body": "{}"},
+    )
+    def test_the_sign_in_routes_come_before_the_access_check(self, mock_auth: MagicMock) -> None:
+        event = _event("POST", "/api/auth/refresh", groups=[])
+
+        status, _ = _call(event)
+
+        assert status == 200
+        mock_auth.assert_called_once()
+
     @pytest.mark.parametrize(
         "groups", [[], ["all-access-prod"], ["hsa-prod"], ["personal-finance-test"], ["all-access-dev"]]
     )

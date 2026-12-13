@@ -1,14 +1,42 @@
 import { getConfig } from "./config";
 
-// The keys in sessionStorage. The tokens last only as long as the browser tab.
-const _ACCESS_TOKEN = "access_token";
-const _ID_TOKEN = "id_token";
-const _REFRESH_TOKEN = "refresh_token";
-const _EXPIRES_AT = "token_expires_at";
+// The PKCE verifier of the hosted page waits in sessionStorage, because the hosted page leaves the app and comes
+// back. The tokens never go into storage.
 const _PKCE_VERIFIER = "pkce_code_verifier";
 
 // The path of the sign-in page in the app.
 export const SIGN_IN_PATH = "/login";
+
+// Refresh the access token one minute before it expires.
+const _REFRESH_MARGIN_MS = 60_000;
+
+/**
+ * The tokens of the signed-in user, in memory only. The refresh token is in an HttpOnly cookie that only the API can
+ * read. After a page load, `restoreSession` gets new tokens from `/api/auth/refresh`.
+ */
+interface Session {
+    accessToken: string;
+    idToken: string;
+    /** The time in milliseconds when the access token expires. */
+    expiresAt: number;
+}
+
+let _session: Session | null = null;
+
+interface TokensBody {
+    accessToken: string;
+    idToken: string;
+    /** The life of the access token, in seconds. */
+    expiresIn: number;
+}
+
+function startSession(tokens: TokensBody): void {
+    _session = {
+        accessToken: tokens.accessToken,
+        idToken: tokens.idToken,
+        expiresAt: Date.now() + tokens.expiresIn * 1000,
+    };
+}
 
 function generateCodeVerifier(): string {
     const array = new Uint8Array(32);
@@ -29,6 +57,10 @@ async function generateCodeChallenge(verifier: string): Promise<string> {
         .replace(/=+$/, "");
 }
 
+function callbackUrl(): string {
+    return getConfig().appUrl + getConfig().callbackPath;
+}
+
 /**
  * Send the user to the Cognito hosted page. The app uses it only for the steps that the sign-in page does not
  * show: the first sign-in with a temporary password, the TOTP setup, and a password reset.
@@ -41,7 +73,7 @@ export function redirectToHostedSignIn(): void {
         const params = new URLSearchParams({
             response_type: "code",
             client_id: getConfig().clientId,
-            redirect_uri: getConfig().appUrl + getConfig().callbackPath,
+            redirect_uri: callbackUrl(),
             // "profile" puts `given_name` into the ID token. "aws.cognito.signin.user.admin" lets the access
             // token register a passkey. The app client must permit both scopes.
             scope: "openid email profile aws.cognito.signin.user.admin",
@@ -69,91 +101,10 @@ export function redirectToSignIn(): void {
     window.location.assign(`${SIGN_IN_PATH}?${params}`);
 }
 
-export type CallbackResult = { kind: "success" } | { kind: "no-code" } | { kind: "error"; reason: string };
-
-// Permit one callback at a time. In dev, React StrictMode mounts CallbackPage two times.
-// Without this guard, the second call finds that the first call used the PKCE verifier
-// already. It then sends the user to the sign-in page, and the OAuth loop never ends.
-let _callbackPromise: Promise<CallbackResult> | null = null;
-
-export function handleCallback(): Promise<CallbackResult> {
-    if (_callbackPromise) return _callbackPromise;
-
-    _callbackPromise = (async () => {
-        const params = new URLSearchParams(window.location.search);
-
-        const cognitoError = params.get("error");
-        if (cognitoError) {
-            const desc = params.get("error_description");
-            return { kind: "error", reason: desc ? `${cognitoError}: ${desc}` : cognitoError };
-        }
-
-        const code = params.get("code");
-        const verifier = sessionStorage.getItem(_PKCE_VERIFIER);
-
-        if (!code || !verifier) return { kind: "no-code" };
-
-        sessionStorage.removeItem(_PKCE_VERIFIER);
-
-        const response = await fetch("/oauth2/token", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({
-                grant_type: "authorization_code",
-                client_id: getConfig().clientId,
-                redirect_uri: getConfig().appUrl + getConfig().callbackPath,
-                code,
-                code_verifier: verifier,
-            }),
-        });
-
-        if (!response.ok) {
-            const body = await response.text().catch(() => "");
-            return { kind: "error", reason: `Token exchange failed: ${response.status} ${body}`.trim() };
-        }
-
-        const tokens = (await response.json()) as {
-            access_token: string;
-            id_token: string;
-            refresh_token?: string;
-            expires_in: number;
-        };
-        storeTokens({
-            accessToken: tokens.access_token,
-            idToken: tokens.id_token,
-            refreshToken: tokens.refresh_token,
-            expiresIn: tokens.expires_in,
-        });
-        return { kind: "success" };
-    })();
-
-    return _callbackPromise;
-}
-
-interface Tokens {
-    accessToken: string;
-    idToken: string;
-    /** A refresh does not return a new refresh token. The stored one then stays. */
-    refreshToken?: string;
-    /** The life of the access token, in seconds. */
-    expiresIn: number;
-}
-
-function storeTokens(tokens: Tokens): void {
-    sessionStorage.setItem(_ACCESS_TOKEN, tokens.accessToken);
-    sessionStorage.setItem(_ID_TOKEN, tokens.idToken);
-    if (tokens.refreshToken) {
-        sessionStorage.setItem(_REFRESH_TOKEN, tokens.refreshToken);
-    }
-    const expiresAt = Date.now() + tokens.expiresIn * 1000;
-    sessionStorage.setItem(_EXPIRES_AT, expiresAt.toString());
-}
-
-function clearTokens(): void {
-    for (const key of [_ACCESS_TOKEN, _ID_TOKEN, _REFRESH_TOKEN, _EXPIRES_AT]) sessionStorage.removeItem(key);
-}
-
-/** An error that the Cognito API returned. `type` is the short name, such as "NotAuthorizedException". */
+/**
+ * An error of a sign-in step. `type` is the short name of the Cognito error, such as "NotAuthorizedException", or a
+ * name of the auth routes: "NoAccess", "NoSession", "PasskeyUnavailable", or "PasskeyUnsupported".
+ */
 export class CognitoError extends Error {
     readonly type: string;
 
@@ -164,49 +115,77 @@ export class CognitoError extends Error {
     }
 }
 
-interface AuthenticationResult {
-    AccessToken: string;
-    IdToken: string;
-    RefreshToken?: string;
-    ExpiresIn: number;
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-interface AuthResponse {
-    AuthenticationResult?: AuthenticationResult;
-    ChallengeName?: string;
-    ChallengeParameters?: Record<string, string>;
-    Session?: string;
-}
-
-// Call one operation of the Cognito user pool API. These operations need no AWS signature: the app client ID
-// identifies the caller. A failure throws a CognitoError.
-async function callCognito<T>(operation: string, body: Record<string, unknown>): Promise<T> {
-    const response = await fetch(`https://cognito-idp.${getConfig().cognitoRegion}.amazonaws.com/`, {
+/**
+ * Call one of the sign-in routes of the API, `POST /api/auth/*`. A refusal throws a CognitoError. A network failure
+ * throws the error of `fetch`.
+ */
+async function callAuth(route: string, body: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    const response = await fetch(`/api/auth/${route}`, {
         method: "POST",
-        headers: {
-            "Content-Type": "application/x-amz-json-1.1",
-            "X-Amz-Target": `AWSCognitoIdentityProviderService.${operation}`,
-        },
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
     });
     const payload: unknown = await response.json().catch(() => ({}));
+    const fields = isPlainObject(payload) ? payload : {};
     if (!response.ok) {
-        const fields = isPlainObject(payload) ? payload : {};
-        // The type can have a prefix, such as "com.amazonaws...#NotAuthorizedException".
-        const rawType = typeof fields.__type === "string" ? fields.__type : "UnknownError";
+        const type = typeof fields.type === "string" ? fields.type : "UnknownError";
         const message = typeof fields.message === "string" ? fields.message : `HTTP ${response.status}`;
-        throw new CognitoError(rawType.split("#").pop() ?? rawType, message);
+        throw new CognitoError(type, message);
     }
-    return payload as T;
+    return fields;
 }
 
-function tokensOf(result: AuthenticationResult): Tokens {
-    return {
-        accessToken: result.AccessToken,
-        idToken: result.IdToken,
-        refreshToken: result.RefreshToken,
-        expiresIn: result.ExpiresIn,
-    };
+function tokensOf(fields: Record<string, unknown>): TokensBody {
+    const { accessToken, idToken, expiresIn } = fields;
+    if (typeof accessToken !== "string" || typeof idToken !== "string" || typeof expiresIn !== "number") {
+        throw new CognitoError("UnknownError", "The sign-in service returned no tokens.");
+    }
+    return { accessToken, idToken, expiresIn };
+}
+
+export type CallbackResult = { kind: "success" } | { kind: "no-code" } | { kind: "error"; reason: string };
+
+// Permit one callback at a time. In dev, React StrictMode mounts CallbackPage two times.
+// Without this guard, the second call finds that the first call used the PKCE verifier
+// already. It then sends the user to the sign-in page, and the OAuth loop never ends.
+let _callbackPromise: Promise<CallbackResult> | null = null;
+
+/** Finish a sign-in on the hosted page: the API exchanges the code, and sets the cookie. */
+export function handleCallback(): Promise<CallbackResult> {
+    if (_callbackPromise) return _callbackPromise;
+
+    _callbackPromise = (async (): Promise<CallbackResult> => {
+        const params = new URLSearchParams(window.location.search);
+
+        const cognitoError = params.get("error");
+        if (cognitoError) {
+            const desc = params.get("error_description");
+            return { kind: "error", reason: desc ? `${cognitoError}: ${desc}` : cognitoError };
+        }
+
+        const code = params.get("code");
+        const verifier = sessionStorage.getItem(_PKCE_VERIFIER);
+        if (!code || !verifier) return { kind: "no-code" };
+        sessionStorage.removeItem(_PKCE_VERIFIER);
+
+        try {
+            const body = { code, codeVerifier: verifier, redirectUri: callbackUrl() };
+            startSession(tokensOf(await callAuth("callback", body)));
+            return { kind: "success" };
+        } catch (error) {
+            if (error instanceof CognitoError && error.type === "NoAccess") {
+                return { kind: "error", reason: "This account has no access to this app." };
+            }
+            return { kind: "error", reason: error instanceof Error ? error.message : String(error) };
+        }
+    })();
+
+    return _callbackPromise;
 }
 
 /** The state between the password step and the code step. Cognito gives the session a short life. */
@@ -217,51 +196,30 @@ export interface CodeChallenge {
 }
 
 /**
- * The result of a step. "done": the tokens are stored. "code": the user must type the TOTP code. "hosted": the
- * user must finish on the Cognito hosted page, because the sign-in page does not show that step.
+ * The result of a step. "done": the session started. "code": the user must type the TOTP code. "hosted": the user
+ * must finish on the Cognito hosted page, because the sign-in page does not show that step.
  */
 export type SignInStep = { kind: "done" } | { kind: "code"; challenge: CodeChallenge } | { kind: "hosted" };
 
-// The Cognito errors that only the hosted page can resolve: a password reset, and an account that is not confirmed.
-const _HOSTED_ERRORS = new Set(["PasswordResetRequiredException", "UserNotConfirmedException"]);
-
-function stepOf(response: AuthResponse, username: string): SignInStep {
-    if (response.AuthenticationResult) {
-        storeTokens(tokensOf(response.AuthenticationResult));
+function stepOf(fields: Record<string, unknown>): SignInStep {
+    if (fields.step === "done") {
+        startSession(tokensOf(fields));
         return { kind: "done" };
     }
-    if (response.ChallengeName === "SOFTWARE_TOKEN_MFA" && response.Session) {
-        const cognitoName = response.ChallengeParameters?.USER_ID_FOR_SRP || username;
-        return { kind: "code", challenge: { session: response.Session, username: cognitoName } };
+    if (fields.step === "code" && typeof fields.session === "string" && typeof fields.username === "string") {
+        return { kind: "code", challenge: { session: fields.session, username: fields.username } };
     }
-    // NEW_PASSWORD_REQUIRED, MFA_SETUP, and each other challenge.
     return { kind: "hosted" };
 }
 
 /** Send the email and the password. A wrong password throws a CognitoError. */
 export async function signInWithPassword(email: string, password: string): Promise<SignInStep> {
-    try {
-        const response = await callCognito<AuthResponse>("InitiateAuth", {
-            AuthFlow: "USER_PASSWORD_AUTH",
-            ClientId: getConfig().clientId,
-            AuthParameters: { USERNAME: email, PASSWORD: password },
-        });
-        return stepOf(response, email);
-    } catch (error) {
-        if (error instanceof CognitoError && _HOSTED_ERRORS.has(error.type)) return { kind: "hosted" };
-        throw error;
-    }
+    return stepOf(await callAuth("sign-in", { email, password }));
 }
 
 /** Send the TOTP code. A wrong code or an expired session throws a CognitoError. */
 export async function confirmSignInCode(challenge: CodeChallenge, code: string): Promise<SignInStep> {
-    const response = await callCognito<AuthResponse>("RespondToAuthChallenge", {
-        ChallengeName: "SOFTWARE_TOKEN_MFA",
-        ClientId: getConfig().clientId,
-        Session: challenge.session,
-        ChallengeResponses: { USERNAME: challenge.username, SOFTWARE_TOKEN_MFA_CODE: code },
-    });
-    return stepOf(response, challenge.username);
+    return stepOf(await callAuth("code", { session: challenge.session, username: challenge.username, code }));
 }
 
 // The two WebAuthn calls of the browser take the options as JSON. These methods are newer than the TypeScript
@@ -284,31 +242,47 @@ export function isPasskeyCancelled(error: unknown): boolean {
 }
 
 /**
- * Sign in with a passkey. Cognito sends the options for the browser, the browser asks the user for the passkey,
- * and the page sends the signed answer back. A user without a passkey makes Cognito throw a CognitoError.
+ * Sign in with a passkey. The API gets the options from Cognito, the browser asks the user for the passkey, and the
+ * page sends the signed answer to the API. A user without a passkey gets a CognitoError.
  */
 export async function signInWithPasskey(email: string): Promise<SignInStep> {
-    const start = await callCognito<AuthResponse>("InitiateAuth", {
-        AuthFlow: "USER_AUTH",
-        ClientId: getConfig().clientId,
-        AuthParameters: { USERNAME: email, PREFERRED_CHALLENGE: "WEB_AUTHN" },
-    });
-    const optionsJson = start.ChallengeParameters?.CREDENTIAL_REQUEST_OPTIONS;
-    if (start.ChallengeName !== "WEB_AUTHN" || !start.Session || !optionsJson) {
+    const start = await callAuth("passkey/start", { email });
+    if (typeof start.session !== "string" || typeof start.username !== "string") {
         throw new CognitoError("PasskeyUnavailable", "This account has no passkey.");
     }
-    const username = start.ChallengeParameters?.USER_ID_FOR_SRP || email;
-    const options = webAuthn().parseRequestOptionsFromJSON(JSON.parse(optionsJson));
+    const options = webAuthn().parseRequestOptionsFromJSON(start.options);
     const credential = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null;
     if (!credential) throw new DOMException("No passkey was chosen.", "NotAllowedError");
 
-    const response = await callCognito<AuthResponse>("RespondToAuthChallenge", {
-        ChallengeName: "WEB_AUTHN",
-        ClientId: getConfig().clientId,
-        Session: start.Session,
-        ChallengeResponses: { USERNAME: username, CREDENTIAL: JSON.stringify(credential.toJSON()) },
+    return stepOf(
+        await callAuth("passkey/finish", {
+            session: start.session,
+            username: start.username,
+            credential: credential.toJSON() as unknown,
+        }),
+    );
+}
+
+// Call one operation of the Cognito user pool API from the browser. Only the passkey registration does this,
+// because it needs only the access token. A failure throws a CognitoError.
+async function callCognito<T>(operation: string, body: Record<string, unknown>): Promise<T> {
+    const response = await fetch(`https://cognito-idp.${getConfig().cognitoRegion}.amazonaws.com/`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/x-amz-json-1.1",
+            "X-Amz-Target": `AWSCognitoIdentityProviderService.${operation}`,
+        },
+        body: JSON.stringify(body),
     });
-    return stepOf(response, username);
+    const payload: unknown = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const fields = isPlainObject(payload) ? payload : {};
+        // The type can have a prefix, such as "com.amazonaws...#NotAuthorizedException".
+        const rawType = typeof fields.__type === "string" ? fields.__type : "UnknownError";
+        const message = typeof fields.message === "string" ? fields.message : `HTTP ${response.status}`;
+        throw new CognitoError(rawType.split("#").pop() ?? rawType, message);
+    }
+    return payload as T;
 }
 
 /** Add a passkey to the signed-in user. The browser asks the user to create it. */
@@ -326,27 +300,27 @@ export async function registerPasskey(): Promise<void> {
     });
 }
 
-// Deduplicates concurrent refresh attempts — multiple parallel API calls that
-// all find an expired token will share a single in-flight refresh request
-// instead of racing against each other.
+// Many API calls can find an expired token at the same time. They share one refresh request.
 let _refreshPromise: Promise<boolean> | null = null;
 
-// Get new tokens with the refresh token. This works for the tokens of the sign-in page and of the hosted page.
-async function refreshAccessToken(): Promise<boolean> {
+/**
+ * Get new tokens with the refresh token of the cookie. Return false when there is no session for this app: no
+ * cookie, an expired one, or a user with no access to this app.
+ */
+async function refreshSession(): Promise<boolean> {
     if (_refreshPromise) return _refreshPromise;
 
     _refreshPromise = (async () => {
-        const refreshToken = sessionStorage.getItem(_REFRESH_TOKEN);
-        if (!refreshToken) return false;
-
-        const response = await callCognito<AuthResponse>("InitiateAuth", {
-            AuthFlow: "REFRESH_TOKEN_AUTH",
-            ClientId: getConfig().clientId,
-            AuthParameters: { REFRESH_TOKEN: refreshToken },
-        });
-        if (!response.AuthenticationResult) return false;
-        storeTokens(tokensOf(response.AuthenticationResult));
-        return true;
+        try {
+            startSession(tokensOf(await callAuth("refresh")));
+            return true;
+        } catch (error) {
+            if (error instanceof CognitoError) {
+                _session = null;
+                return false;
+            }
+            throw error;
+        }
     })();
 
     try {
@@ -356,63 +330,59 @@ async function refreshAccessToken(): Promise<boolean> {
     }
 }
 
-export async function getAccessToken(): Promise<string> {
-    const expiresAt = parseInt(sessionStorage.getItem(_EXPIRES_AT) ?? "0", 10);
-    const token = sessionStorage.getItem(_ACCESS_TOKEN);
+/**
+ * Start the session of a page load from the cookie. Call it one time before the app renders, so that `hasSession`
+ * knows the answer. A network failure counts as no session: the sign-in page then shows the error of its own call.
+ */
+export async function restoreSession(): Promise<void> {
+    try {
+        await refreshSession();
+    } catch {
+        _session = null;
+    }
+}
 
-    if (token && Date.now() < expiresAt - 60_000) {
-        return token;
+export async function getAccessToken(): Promise<string> {
+    if (_session && Date.now() < _session.expiresAt - _REFRESH_MARGIN_MS) {
+        return _session.accessToken;
     }
 
     try {
-        const refreshed = await refreshAccessToken();
-        if (refreshed) {
-            return sessionStorage.getItem(_ACCESS_TOKEN)!;
-        }
+        if (await refreshSession()) return _session!.accessToken;
     } catch {
         // The refresh failed. The user signs in again.
     }
 
-    // Clear the tokens that do not work. Without this, the sign-in page finds a session and comes back here.
-    clearTokens();
+    _session = null;
     redirectToSignIn();
     return new Promise(() => {}); // never resolves — page navigates away
 }
 
 /**
- * True if the tab has a session: an access token that is still good, or a refresh token. The refresh token can
- * be expired. The first API call then finds that and sends the user to the sign-in page.
+ * True if the page has a session. The access token can be expired. The next API call then refreshes it, or sends
+ * the user to the sign-in page.
  */
 export function hasSession(): boolean {
-    const expiresAt = parseInt(sessionStorage.getItem(_EXPIRES_AT) ?? "0", 10);
-    const goodAccess = !!sessionStorage.getItem(_ACCESS_TOKEN) && Date.now() < expiresAt;
-    return goodAccess || !!sessionStorage.getItem(_REFRESH_TOKEN);
+    return _session !== null;
 }
 
 /**
- * Sign out. Revoke the refresh token, so that nobody can use it again, and clear the tokens. Then go through the
- * Cognito logout page. That page clears the session of the hosted page, if the user used it, and comes back to the
- * app, which shows the sign-in page.
+ * Sign out. The API revokes the refresh token and clears the cookie, so the user is signed out on every site of the
+ * stage. Then go through the Cognito logout page. That page clears the session of the hosted page, if the user used
+ * it, and comes back to the app, which shows the sign-in page.
  */
 export async function signOut(): Promise<void> {
-    const refreshToken = sessionStorage.getItem(_REFRESH_TOKEN);
-    sessionStorage.clear();
-    if (refreshToken) {
-        try {
-            await callCognito("RevokeToken", { Token: refreshToken, ClientId: getConfig().clientId });
-        } catch {
-            // The token expires on its own. The sign-out continues.
-        }
+    _session = null;
+    try {
+        await callAuth("sign-out");
+    } catch {
+        // The refresh token expires on its own. The sign-out continues.
     }
     const params = new URLSearchParams({
         client_id: getConfig().clientId,
         logout_uri: getConfig().appUrl + getConfig().logoutPath,
     });
     window.location.href = `${getConfig().cognitoDomain}/logout?${params}`;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function base64urlDecode(input: string): string {
@@ -443,9 +413,8 @@ function decodeJwtPayload(token: string): unknown {
  * signed in or the token holds none of the claims.
  */
 export function getCurrentUserName(): string | null {
-    const token = sessionStorage.getItem(_ID_TOKEN);
-    if (!token) return null;
-    const payload = decodeJwtPayload(token);
+    if (!_session) return null;
+    const payload = decodeJwtPayload(_session.idToken);
     if (!isPlainObject(payload)) return null;
     for (const claim of ["given_name", "email", "cognito:username"]) {
         const value = payload[claim];
@@ -455,25 +424,16 @@ export function getCurrentUserName(): string | null {
 }
 
 /**
- * Return the user's Cognito group memberships, parsed from the access token's
- * `cognito:groups` claim. The claim can arrive as either a JSON-encoded list or
- * a comma-separated string depending on API Gateway settings; both shapes are
- * handled. Returns `[]` if not signed in or the claim is absent.
+ * Return the Cognito groups of the user, from the `cognito:groups` claim of the access token. The claim is a list
+ * in the token. Returns `[]` if the user is not signed in or the claim is absent.
  */
 export function getCurrentUserGroups(): string[] {
-    const token = sessionStorage.getItem(_ACCESS_TOKEN);
-    if (!token) return [];
-    const payload = decodeJwtPayload(token);
+    if (!_session) return [];
+    const payload = decodeJwtPayload(_session.accessToken);
     if (!isPlainObject(payload)) return [];
     const groups = payload["cognito:groups"];
     if (Array.isArray(groups)) {
         return groups.filter((g): g is string => typeof g === "string");
-    }
-    if (typeof groups === "string") {
-        return groups
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean);
     }
     return [];
 }

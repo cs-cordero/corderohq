@@ -59,7 +59,12 @@ def _split_names(text: str) -> frozenset[str]:
     return frozenset(name for name in re.split(r"[\s,]+", text) if name)
 
 
-def has_app_access(event: dict[str, Any], app_name: str, stage: str) -> bool:
-    """Return True if the user can open the app `app_name` on the stage `stage`."""
+def groups_grant_access(groups: frozenset[str], app_name: str, stage: str) -> bool:
+    """Return True if one of the groups opens the app `app_name` on the stage `stage`."""
     allowed = {f"{_ALL_ACCESS_GROUP_PREFIX}-{stage}", f"{app_name}-{stage}"}
-    return not allowed.isdisjoint(user_groups(event))
+    return not allowed.isdisjoint(groups)
+
+
+def has_app_access(event: dict[str, Any], app_name: str, stage: str) -> bool:
+    """Return True if the user who sent the request can open the app `app_name` on the stage `stage`."""
+    return groups_grant_access(user_groups(event), app_name, stage)

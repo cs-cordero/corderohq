@@ -21,6 +21,8 @@ os.environ.setdefault("NOTE_TABLE_NAME", "test-Note")
 os.environ.setdefault("USER_POOL_ID", "us-east-1_test")
 os.environ.setdefault("SSM_API_KEY_PARAM", "/budget/anthropic-api-key")
 os.environ.setdefault("STAGE", "test")
+os.environ.setdefault("COGNITO_CLIENT_ID", "test-client")
+os.environ.setdefault("COGNITO_HOSTED_ORIGIN", "https://auth.example.com")
 os.environ.setdefault("APP_NAME", "personal-finance")
 
 from corderohq.accounts import AccountType, CreateAccountArgs, FixedClassAccount
@@ -168,6 +170,13 @@ class TestAppAccess:
         result = handler(_make_event("GET", "/api/category-groups", groups=groups, access=False), None)
         assert result["statusCode"] == 403
         mock_cg.get_all_category_groups.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler.handle_auth", return_value={"statusCode": 200, "body": "{}"})
+    def test_the_sign_in_routes_come_before_the_access_check(self, mock_auth: MagicMock) -> None:
+        result = handler(_make_event("POST", "/api/auth/refresh", groups=[], access=False), None)
+
+        assert result["statusCode"] == 200
+        mock_auth.assert_called_once()
 
     @pytest.mark.parametrize("groups", [["all-access-test"], ["personal-finance-test"]])
     @patch("corderohq.personal_finance_handler._CATEGORY_GROUP_TABLE")
