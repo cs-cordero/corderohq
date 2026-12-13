@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { ApiError } from "@corderohq/shared/apiError";
 import {
-    ApiError,
     createPerson,
     deletePerson,
     fetchAllAccounts,
@@ -8,23 +8,23 @@ import {
     fetchProfile,
     updatePerson,
 } from "../../api";
-import LeaveDialog from "../../components/LeaveDialog";
-import PageHeader from "../../components/PageHeader";
-import SaveBar from "../../components/SaveBar";
+import LeaveDialog from "@corderohq/shared/components/LeaveDialog";
+import PageHeader from "@corderohq/shared/components/PageHeader";
+import SaveBar from "@corderohq/shared/components/SaveBar";
 import { currentYearMonth, formatYearMonth } from "../../format";
-import { useAsyncData } from "../../hooks/useAsyncData";
-import { useLeaveGuard } from "../../hooks/useLeaveGuard";
-import { useSavedFlash } from "../../hooks/useSavedFlash";
-import typeStyles from "../../styles/type.module.css";
-import Button from "../../ui/Button";
-import { cx } from "../../ui/cx";
-import { describeError } from "../../ui/describeError";
-import EmptyState from "../../ui/EmptyState";
-import ErrorNotice from "../../ui/ErrorNotice";
-import Field from "../../ui/Field";
+import { useAsyncData } from "@corderohq/shared/hooks/useAsyncData";
+import { useLeaveGuard } from "@corderohq/shared/hooks/useLeaveGuard";
+import { useSavedFlash } from "@corderohq/shared/hooks/useSavedFlash";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
+import Button from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import { describeError } from "@corderohq/shared/ui/describeError";
+import EmptyState from "@corderohq/shared/ui/EmptyState";
+import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
+import Field from "@corderohq/shared/ui/Field";
 import MonthPicker from "../../ui/MonthPicker";
-import Tag from "../../ui/Tag";
-import TextInput from "../../ui/TextInput";
+import Tag from "@corderohq/shared/ui/Tag";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import {
     draftOf,
     ownershipOf,

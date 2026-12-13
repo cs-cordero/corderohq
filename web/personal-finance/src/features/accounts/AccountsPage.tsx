@@ -8,14 +8,14 @@ import {
     reorderAccounts,
     updateAccount,
 } from "../../api";
-import LeaveDialog from "../../components/LeaveDialog";
-import PageHeader from "../../components/PageHeader";
-import SaveBar from "../../components/SaveBar";
+import LeaveDialog from "@corderohq/shared/components/LeaveDialog";
+import PageHeader from "@corderohq/shared/components/PageHeader";
+import SaveBar from "@corderohq/shared/components/SaveBar";
 import { formatMonthShort } from "../../format";
-import { useAsyncData } from "../../hooks/useAsyncData";
-import { useLeaveGuard } from "../../hooks/useLeaveGuard";
-import { useSavedFlash } from "../../hooks/useSavedFlash";
-import table from "../../styles/table.module.css";
+import { useAsyncData } from "@corderohq/shared/hooks/useAsyncData";
+import { useLeaveGuard } from "@corderohq/shared/hooks/useLeaveGuard";
+import { useSavedFlash } from "@corderohq/shared/hooks/useSavedFlash";
+import table from "@corderohq/shared/styles/table.module.css";
 import {
     ACCOUNT_TYPE_LABELS,
     CASH_FLOW_ROLE_LABELS,
@@ -23,14 +23,14 @@ import {
     DEFAULT_CASH_FLOW_ROLES,
     type Person,
 } from "../../types";
-import Button from "../../ui/Button";
-import { cx } from "../../ui/cx";
-import { describeError } from "../../ui/describeError";
-import EmptyState from "../../ui/EmptyState";
-import ErrorNotice from "../../ui/ErrorNotice";
-import MoveButtons from "../../ui/MoveButtons";
-import Switch from "../../ui/Switch";
-import Tag from "../../ui/Tag";
+import Button from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import { describeError } from "@corderohq/shared/ui/describeError";
+import EmptyState from "@corderohq/shared/ui/EmptyState";
+import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
+import MoveButtons from "@corderohq/shared/ui/MoveButtons";
+import Switch from "@corderohq/shared/ui/Switch";
+import Tag from "@corderohq/shared/ui/Tag";
 import { ownersText } from "../shared/ownersText";
 import AccountEditPanel from "./AccountEditPanel";
 import {

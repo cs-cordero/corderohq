@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { useAdmin } from "../../admin";
 import { fetchAllCategories, fetchCategoryDeletionPreview, hardDeleteCategory } from "../../api";
-import PageHeader from "../../components/PageHeader";
+import PageHeader from "@corderohq/shared/components/PageHeader";
 import { formatYearMonth } from "../../format";
-import { useAsyncData } from "../../hooks/useAsyncData";
-import Button from "../../ui/Button";
-import EmptyState from "../../ui/EmptyState";
-import ErrorNotice from "../../ui/ErrorNotice";
-import Field from "../../ui/Field";
-import InlineConfirm from "../../ui/InlineConfirm";
-import Select from "../../ui/Select";
-import TextInput from "../../ui/TextInput";
+import { useAsyncData } from "@corderohq/shared/hooks/useAsyncData";
+import Button from "@corderohq/shared/ui/Button";
+import EmptyState from "@corderohq/shared/ui/EmptyState";
+import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
+import Field from "@corderohq/shared/ui/Field";
+import InlineConfirm from "@corderohq/shared/ui/InlineConfirm";
+import Select from "@corderohq/shared/ui/Select";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import styles from "./Admin.module.css";
 
 function plural(count: number, one: string, many: string): string {

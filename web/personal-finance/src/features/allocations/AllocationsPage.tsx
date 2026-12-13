@@ -11,21 +11,21 @@ import {
     replaceBudget,
     updateBudget,
 } from "../../api";
-import LeaveDialog from "../../components/LeaveDialog";
+import LeaveDialog from "@corderohq/shared/components/LeaveDialog";
 import MonthStateTag from "../../components/MonthStateTag";
 import MonthStepper from "../../components/MonthStepper";
-import PageHeader from "../../components/PageHeader";
-import SaveBar from "../../components/SaveBar";
+import PageHeader from "@corderohq/shared/components/PageHeader";
+import SaveBar from "@corderohq/shared/components/SaveBar";
 import { editability } from "../../editability";
 import { addMonths, currentYearMonth, formatYearMonth, prevYearMonth } from "../../format";
-import { useAsyncData } from "../../hooks/useAsyncData";
-import { useDraftMap } from "../../hooks/useDraftMap";
-import { useLeaveGuard } from "../../hooks/useLeaveGuard";
+import { useAsyncData } from "@corderohq/shared/hooks/useAsyncData";
+import { useDraftMap } from "@corderohq/shared/hooks/useDraftMap";
+import { useLeaveGuard } from "@corderohq/shared/hooks/useLeaveGuard";
 import { useMonthParam } from "../../hooks/useMonthParam";
-import { useSavedFlash } from "../../hooks/useSavedFlash";
-import { describeError } from "../../ui/describeError";
-import ErrorNotice from "../../ui/ErrorNotice";
-import SegmentedControl from "../../ui/SegmentedControl";
+import { useSavedFlash } from "@corderohq/shared/hooks/useSavedFlash";
+import { describeError } from "@corderohq/shared/ui/describeError";
+import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
+import SegmentedControl from "@corderohq/shared/ui/SegmentedControl";
 import { type AllocDraft, buildRows, monthKind, pendingChanges, planSave } from "./allocate.logic";
 import AllocateView from "./AllocateView";
 import { type ArrangeUi, arrangeDirty, CLOSED_UI } from "./arrange.logic";

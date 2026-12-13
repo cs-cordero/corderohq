@@ -1,5 +1,5 @@
 import OwnerTiles from "../../components/OwnerTiles";
-import typeStyles from "../../styles/type.module.css";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
 import {
     ACCOUNT_TYPE_LABELS,
     ACCOUNT_TYPE_META,
@@ -12,14 +12,14 @@ import {
     type Person,
     TARGET_YEAR_VINTAGES,
 } from "../../types";
-import Button from "../../ui/Button";
-import ChoiceTile from "../../ui/ChoiceTile";
-import { cx } from "../../ui/cx";
-import Field from "../../ui/Field";
+import Button from "@corderohq/shared/ui/Button";
+import ChoiceTile from "@corderohq/shared/ui/ChoiceTile";
+import { cx } from "@corderohq/shared/ui/cx";
+import Field from "@corderohq/shared/ui/Field";
 import MonthPicker from "../../ui/MonthPicker";
-import Select from "../../ui/Select";
-import Switch from "../../ui/Switch";
-import TextInput from "../../ui/TextInput";
+import Select from "@corderohq/shared/ui/Select";
+import Switch from "@corderohq/shared/ui/Switch";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import {
     type AccountDraft,
     type AccountForm,

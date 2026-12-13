@@ -78,8 +78,8 @@ cd infra && npm install
 # Lambda dependencies
 cd lambda && uv sync
 
-# Personal finance frontend dependencies
-cd web/personal-finance && npm install
+# Frontend dependencies: one npm workspace for every web app
+cd web && npm install
 ```
 
 ## Tests
@@ -90,15 +90,17 @@ cd lambda && uv run pytest
 
 ## Deploy
 
-**Build the personal finance frontend first.** Its stack deploys `web/personal-finance/dist`, and
+**Build the frontends first.** The personal finance stack deploys `web/personal-finance/dist`, and
 not the source. If you skip the build, the deploy sends the previous build again.
 
-```bash
-cd web/personal-finance && npm run build
-cd ../../infra && npx cdk deploy --all
-```
+**Do not use `npx cdk deploy --all`.** The app still holds the two legacy HSA stacks. A deploy of
+them puts the new code in the live prod HSA system. Name the stacks that you deploy. See
+`docs/user_guide.md`.
 
-The other two frontends need no build step. Their stacks upload the source folder directly.
+```bash
+cd web && npm run build
+cd ../infra && npx cdk deploy "PersonalFinance-dev-*"
+```
 
 For a new AWS account, read `docs/user_guide.md` before you deploy. `DnsStack` must be
 authoritative in public DNS first. Until it is, the shared certificate cannot complete its DNS
@@ -119,10 +121,12 @@ npx eslint .
 npx prettier --check .
 npx tsc --noEmit
 
-# Personal finance frontend
-cd web/personal-finance
+# Frontends (the npm workspace in web/)
+cd web
+npm run typecheck
 npm run lint
 npm run format:check
+npm test
 ```
 
 ## Documentation

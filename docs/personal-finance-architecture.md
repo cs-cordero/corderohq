@@ -36,15 +36,24 @@ transaction change — see **Audit scope**.
 ## Project Layout
 
 ```
-web/personal-finance/    React + TypeScript frontend (Vite)
-    src/
-        features/    The pages, one folder for each page
-        app/         The shell, the routes, the sign-in page, the sign-in callback, and the theme
+web/                     One npm workspace for every web app
+    shared/src/          @corderohq/shared: the code that every app uses
+        pages/       The sign-in page, the sign-in callback, RequireAuth, and ConfigError
         ui/          The UI kit: components with no domain knowledge
-        components/  Shared components that know the domain
-        api.ts       Typed API client
+        components/  PageHeader, SaveBar, and LeaveDialog
+        hooks/       useAsyncData, useDraftMap, useLeaveGuard, and useSavedFlash
+        styles/      The tokens, the base styles, the fonts, and the type and table styles
         auth.ts      Cognito sign-in (passkey, password, hosted-page fallback) + passkey registration + token refresh
-        ...
+        config.ts    config.json
+        theme.ts     The light and dark theme
+    personal-finance/    React + TypeScript frontend (Vite)
+        src/
+            features/    The pages, one folder for each page
+            app/         The shell and the routes
+            ui/          The month picker
+            components/  Components that know the finance domain
+            api.ts       Typed API client
+            ...
 lambda/src/corderohq/
     personal_finance_handler.py  Lambda entrypoint + HTTP routing
     scheduled_densify.py   Lambda that the monthly schedule calls (see Densification)
@@ -1750,11 +1759,17 @@ is absent or blank.
 React and TypeScript, built by Vite. The router is React Router 8 (`react-router`), as a data router
 (`createBrowserRouter`), because the leave guard needs `useBlocker`.
 
+The code that every app uses is in `web/shared/src/`, the package `@corderohq/shared`. The app imports
+it as `@corderohq/shared/...`. A Vite alias and a TypeScript `paths` entry point that name at the
+source, so Vite compiles the shared code as a part of the app, and the shared package has no build.
+In the list below, `ui/`, `styles/`, `hooks/`, `theme.ts`, `auth.ts`, the sign-in pages, and the
+general components are in `web/shared/src/`.
+
 - `App.tsx` builds the router from `app/routes.tsx`. `AdminProvider` wraps the router.
 - `app/AppShell.tsx` is the shell: the sidebar (`app/SidebarNav.tsx`) and the main area. The sidebar
   footer holds the theme button, the email of the user, and "Sign out". The dev banner is a thin
   strip above the shell, in dev only.
-- `app/theme.ts` stores the theme in `localStorage["chq-theme"]` and sets `data-theme` on `<html>`.
+- `theme.ts` stores the theme in `localStorage["chq-theme"]` and sets `data-theme` on `<html>`.
   The default is light. `main.tsx` sets it before React renders.
 - `styles/tokens.css` holds each design value as a CSS custom property, for both themes.
   `styles/base.css` holds the reset, the body font, and the focus ring. `styles/fonts.css` declares
@@ -1775,26 +1790,28 @@ React and TypeScript, built by Vite. The router is React Router 8 (`react-router
 The shared parts of the new pages:
 
 - `ui/` holds the primitives with no domain knowledge: `Button`, `IconButton`, `Icon`, `Field`,
-  `TextInput`, `Select`, `MoneyInput`, `MonthPicker`, `ChoiceTile`, `SegmentedControl`, `Switch`,
+  `TextInput`, `Select`, `MoneyInput`, `ChoiceTile`, `SegmentedControl`, `Switch`,
   `Tag`, `Toggletip`, `Kpi`, `ProgressBar`, `EmptyState`, `InlineConfirm`, `ErrorNotice`,
-  `Pagination`, and `MoveButtons`.
-- `components/` holds the parts that know the domain: `PageHeader`, `MonthStepper`,
-  `MonthStateTag`, `LockedMonthBanner`, `SaveBar`, `LeaveDialog`, `Money`, and `CarryMarker` (the
+  `Pagination`, and `MoveButtons`. `MonthPicker` uses the finance month rules, so it stays in the
+  `ui/` folder of the finance app.
+- `PageHeader`, `SaveBar`, and `LeaveDialog` are in the shared `components/`. The finance
+  `components/` holds the parts that know the domain: `MonthStepper`,
+  `MonthStateTag`, `LockedMonthBanner`, `Money`, and `CarryMarker` (the
   pin or arrow icon before an amount: "This month only" or "Changes here, carries forward").
 - `features/` holds the new pages, one folder for each page. A pure `*.logic.ts` file next to the
   page holds its rules. `features/summary/` is the Summary page. `features/allocations/` is the
   Allocations page, with its two modes: Allocate (`AllocateView`) and Arrange (`ArrangeView`).
   `features/shared/groupCategories.ts` puts category rows into their groups, in the order of the
   groups and of the categories, and `features/shared/carryMarker.ts` holds the rule for the marker.
-- `hooks/` holds `useAsyncData` (the data of a page), `useDraftMap` (a draft for each changed row),
-  `useSavedFlash` (the "Saved …" message), `useLeaveGuard` (the question before the user leaves a
-  page with unsaved work), and `useMonthParam`.
+- The shared `hooks/` holds `useAsyncData` (the data of a page), `useDraftMap` (a draft for each
+  changed row), `useSavedFlash` (the "Saved …" message), and `useLeaveGuard` (the question before the
+  user leaves a page with unsaved work). `useMonthParam` stays in the finance `hooks/`.
 - In dev, `/kit` shows each shared part in each state, in both themes. The sidebar has a "UI kit"
   link in dev only.
 
 The unit tests use Vitest. They test only pure modules, such as `format.ts`, `hooks/draftMap.ts`,
 and the `*.logic.ts` files.
-Run `npm test` from `web/personal-finance/`.
+Run `npm test` from `web/`. It runs the tests of each package of the workspace.
 
 The routes:
 
@@ -1938,8 +1955,8 @@ The Python unit tests are in `lambda/tests/`. These files hold the budget tests:
 
 The CDK in `infra/` has no tests.
 
-The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`. Run `npm test` from
-`web/personal-finance/`.
+The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/` and
+`web/shared/src/`. Run `npm test` from `web/`.
 
 ## Key Design Decisions
 

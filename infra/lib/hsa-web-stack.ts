@@ -49,7 +49,7 @@ interface HsaWebStackProps extends cdk.StackProps {
  * - Lambda permission: one for the whole HTTP API to invoke hsa-api-handler-{stage}
  * - API Gateway routes: /api/ledger (GET / PUT), /api/receipt (GET / DELETE), /api/uploads (POST),
  *   /api/receipts/analyze (POST), /api/receipts/commit (POST), /api/drift (GET)
- * - S3 bucket: hsa-assets-{stage}-{account}-{region} (frontend assets)
+ * - S3 bucket: corderohq-hsa-assets-{stage}-{account}-{region} (frontend assets)
  * - CloudFront distribution: S3 origin (frontend) + API Gateway origin (/api/*) + Cognito proxy (/oauth2/*)
  * - CloudFront Function: hsa-spa-rewrite-{stage} (sends each app route of the default behavior to /index.html)
  * - Route 53 A record: {stage domain} → CloudFront
@@ -200,7 +200,7 @@ export class HsaWebStack extends cdk.Stack {
         // This bucket holds the frontend build and config.json, and nothing else. A build and a
         // deploy make all of it again, so DESTROY is correct in both stages.
         const assetsBucket = new s3.Bucket(this, "AssetsBucket", {
-            bucketName: `hsa-assets-${stage}-${this.account}-${this.region}`,
+            bucketName: `corderohq-hsa-assets-${stage}-${this.account}-${this.region}`,
             blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
             encryption: s3.BucketEncryption.S3_MANAGED,
             enforceSSL: true,

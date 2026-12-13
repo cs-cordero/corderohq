@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { fetchAllCategories, fetchAllIncomeSources, fetchAuditLog } from "../../api";
-import PageHeader from "../../components/PageHeader";
+import PageHeader from "@corderohq/shared/components/PageHeader";
 import { formatMonthShort } from "../../format";
-import { useAsyncData } from "../../hooks/useAsyncData";
-import table from "../../styles/table.module.css";
-import typeStyles from "../../styles/type.module.css";
+import { useAsyncData } from "@corderohq/shared/hooks/useAsyncData";
+import table from "@corderohq/shared/styles/table.module.css";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
 import type { AuditEntry, Category, IncomeSource } from "../../types";
-import { cx } from "../../ui/cx";
-import ErrorNotice from "../../ui/ErrorNotice";
-import Field from "../../ui/Field";
-import Tag from "../../ui/Tag";
-import TextInput from "../../ui/TextInput";
+import { cx } from "@corderohq/shared/ui/cx";
+import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
+import Field from "@corderohq/shared/ui/Field";
+import Tag from "@corderohq/shared/ui/Tag";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import { changesText, DEFAULT_LIMIT, incomeLabelOf, MAX_LIMIT, parseLimit, userLabel } from "./auditLog.logic";
 import styles from "./AuditLog.module.css";
 

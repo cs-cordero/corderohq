@@ -1,0 +1,6 @@
+**/dist/
+package-lock.json
+# The old static HSA site. The React app replaces it.
+hsa/
+hsa-placeholder/
+root/

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -13,6 +14,13 @@ function readDevConfig(): { apiOrigin?: string } {
 const apiOrigin = readDevConfig().apiOrigin;
 
 export default defineConfig({
+    resolve: {
+        // The shared code is TypeScript source in web/shared/src. Vite compiles it as a part of this app.
+        // tsconfig.app.json has the same path for the type checker.
+        alias: {
+            "@corderohq/shared": fileURLToPath(new URL("../shared/src", import.meta.url)),
+        },
+    },
     plugins: [
         react(),
         {

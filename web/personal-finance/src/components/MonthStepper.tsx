@@ -1,5 +1,5 @@
 import { currentYearMonth, nextYearMonth, prevYearMonth } from "../format";
-import Icon from "../ui/Icon";
+import Icon from "@corderohq/shared/ui/Icon";
 import styles from "./MonthStepper.module.css";
 
 interface MonthStepperProps {

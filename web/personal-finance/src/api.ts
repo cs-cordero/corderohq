@@ -1,4 +1,5 @@
-import { getAccessToken } from "./auth";
+import { ApiError } from "@corderohq/shared/apiError";
+import { getAccessToken } from "@corderohq/shared/auth";
 import { getSimulatedDate } from "./simulated_date";
 import {
     parseAccount,
@@ -45,18 +46,6 @@ import type {
 } from "./types";
 
 const API_BASE = "/api";
-
-export class ApiError extends Error {
-    constructor(
-        message: string,
-        public readonly status: number,
-        public readonly url: string,
-        public readonly responseBody: string,
-    ) {
-        super(message);
-        this.name = "ApiError";
-    }
-}
 
 async function request<T>(path: string, parse: (raw: unknown) => T, options: RequestInit = {}): Promise<T> {
     const token = await getAccessToken();

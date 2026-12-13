@@ -14,8 +14,8 @@
  */
 
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-import { getCurrentUserGroups } from "./auth";
-import { getConfig } from "./config";
+import { getCurrentUserGroups } from "@corderohq/shared/auth";
+import { getConfig } from "@corderohq/shared/config";
 
 interface AdminContextValue {
     isAdminUser: boolean;

@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
-import { useAdmin } from "../admin";
 import {
     CognitoError,
     confirmSignInCode,
@@ -15,7 +14,7 @@ import {
 } from "../auth";
 import typeStyles from "../styles/type.module.css";
 import { cx } from "../ui/cx";
-import { useTheme } from "./theme";
+import { useTheme } from "../theme";
 import styles from "./SignInPage.module.css";
 
 const _CODE_LENGTH = 6;
@@ -23,6 +22,12 @@ const _TOO_MANY = "Too many tries. Wait a few minutes, then try again.";
 const _BAD_PASSWORD = "That email and password don’t match.";
 const _NO_PASSKEY = "No passkey works for that email.";
 const _CANCELLED = "The passkey sign-in was cancelled.";
+const _WRONG_HOST = "Passkeys work only on corderohq.com. Use your password.";
+
+// The relying party ID of the user pool is corderohq.com. A browser accepts a passkey only on that domain or a
+// subdomain of it. The local dev server runs on localhost, so there the page starts with the password step.
+const _PASSKEY_HOST =
+    window.location.hostname === "corderohq.com" || window.location.hostname.endsWith(".corderohq.com");
 const _BAD_CODE = "That code didn’t work. Check your app and try again.";
 const _TIMED_OUT = "The sign-in timed out. Sign in again.";
 const _NO_SERVICE = "Couldn’t reach the sign-in service. Check the connection, then try again.";
@@ -64,6 +69,7 @@ function passwordError(error: unknown): string {
 // The text for an error of the passkey step.
 function passkeyError(error: unknown): string {
     if (isPasskeyCancelled(error)) return _CANCELLED;
+    if (error instanceof DOMException && error.name === "SecurityError") return _WRONG_HOST;
     if (!(error instanceof CognitoError)) return _NO_SERVICE;
     if (error.type === "PasskeyUnsupported") return error.message;
     if (error.type === "PasskeyUnavailable" || error.type === "NotAuthorizedException") {
@@ -78,15 +84,17 @@ function passkeyError(error: unknown): string {
  * localStorage, so the next passkey sign-in needs only one click. A link in the footer switches to the email and the
  * password, then the code from the authenticator app. The steps that this page does not show go to the Cognito
  * hosted page: the first sign-in with a temporary password, the TOTP setup, and a password reset.
+ *
+ * `onSignedIn` runs after a good sign-in, before the app opens. An app uses it to read the new tokens, for
+ * example its admin flag.
  */
-export default function SignInPage() {
+export default function SignInPage({ onSignedIn }: { onSignedIn?: () => void }) {
     const navigate = useNavigate();
     const [params] = useSearchParams();
     const next = safeNextPath(params.get("next"));
-    const { refreshAdminUser } = useAdmin();
     const [theme, setTheme] = useTheme();
 
-    const [step, setStep] = useState<Step>({ kind: "passkey" });
+    const [step, setStep] = useState<Step>({ kind: _PASSKEY_HOST ? "passkey" : "password" });
     const [remembered, setRemembered] = useState(readLastEmail);
     const [email, setEmail] = useState(remembered ?? "");
     const [password, setPassword] = useState("");
@@ -102,8 +110,7 @@ export default function SignInPage() {
     const follow = (result: SignInStep) => {
         if (result.kind === "done") {
             writeLastEmail(email.trim());
-            // The admin provider mounted before the tokens existed, so it reads the groups again.
-            refreshAdminUser();
+            onSignedIn?.();
             void navigate(next, { replace: true });
         } else if (result.kind === "code") {
             setCode("");

@@ -1,6 +1,10 @@
 import { Navigate, useSearchParams, type RouteObject } from "react-router";
-import { SIGN_IN_PATH } from "../auth";
-import { IS_DEV } from "../dev";
+import { SIGN_IN_PATH } from "@corderohq/shared/auth";
+import { IS_DEV } from "@corderohq/shared/dev";
+import CallbackPage from "@corderohq/shared/pages/CallbackPage";
+import RequireAuth from "@corderohq/shared/pages/RequireAuth";
+import SignInPage from "@corderohq/shared/pages/SignInPage";
+import { useAdmin } from "../admin";
 import AccountsPage from "../features/accounts/AccountsPage";
 import AdminPage from "../features/admin/AdminPage";
 import AllocationsPage from "../features/allocations/AllocationsPage";
@@ -13,9 +17,17 @@ import SummaryPage from "../features/summary/SummaryPage";
 import AuditLogPage from "../features/audit-log/AuditLogPage";
 import TransactionsPage from "../features/transactions/TransactionsPage";
 import AppShell from "./AppShell";
-import CallbackPage from "./CallbackPage";
-import RequireAuth from "./RequireAuth";
-import SignInPage from "./SignInPage";
+
+// The admin provider mounts before the tokens exist. So after a sign-in, it reads the groups again.
+function FinanceSignInPage() {
+    const { refreshAdminUser } = useAdmin();
+    return <SignInPage onSignedIn={refreshAdminUser} />;
+}
+
+function FinanceCallbackPage() {
+    const { refreshAdminUser } = useAdmin();
+    return <CallbackPage onSignedIn={refreshAdminUser} />;
+}
 
 // Keep the query of an old path, so that a link with `?month=` still opens that month.
 function RedirectWithQuery({ to }: { to: string }) {
@@ -29,8 +41,8 @@ function RedirectWithQuery({ to }: { to: string }) {
 
 export const ROUTES: RouteObject[] = [
     // The sign-in page and the callback of the Cognito hosted page are outside the app shell.
-    { path: SIGN_IN_PATH, element: <SignInPage /> },
-    { path: "/callback", element: <CallbackPage /> },
+    { path: SIGN_IN_PATH, element: <FinanceSignInPage /> },
+    { path: "/callback", element: <FinanceCallbackPage /> },
     {
         element: <RequireAuth />,
         children: [

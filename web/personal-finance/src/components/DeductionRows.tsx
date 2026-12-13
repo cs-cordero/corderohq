@@ -1,11 +1,11 @@
-import typeStyles from "../styles/type.module.css";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
 import { DEDUCTION_KIND_LABELS, DEDUCTION_KINDS, type Deduction, type DeductionKind } from "../types";
-import Button from "../ui/Button";
-import { cx } from "../ui/cx";
-import IconButton from "../ui/IconButton";
-import MoneyInput from "../ui/MoneyInput";
-import Select from "../ui/Select";
-import TextInput from "../ui/TextInput";
+import Button from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import IconButton from "@corderohq/shared/ui/IconButton";
+import MoneyInput from "@corderohq/shared/ui/MoneyInput";
+import Select from "@corderohq/shared/ui/Select";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import styles from "./DeductionRows.module.css";
 
 const _NAME_MAX = 100;

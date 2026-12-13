@@ -1,4 +1,4 @@
-import { ApiError } from "../api";
+import { ApiError } from "../apiError";
 import { IS_DEV } from "../dev";
 
 /**

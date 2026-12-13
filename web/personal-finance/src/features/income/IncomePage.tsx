@@ -8,28 +8,28 @@ import {
     replaceIncome,
     updateIncome,
 } from "../../api";
-import LeaveDialog from "../../components/LeaveDialog";
+import LeaveDialog from "@corderohq/shared/components/LeaveDialog";
 import LockedMonthBanner from "../../components/LockedMonthBanner";
 import Money from "../../components/Money";
 import MonthStateTag from "../../components/MonthStateTag";
 import MonthStepper from "../../components/MonthStepper";
 import OwnerTiles from "../../components/OwnerTiles";
-import PageHeader from "../../components/PageHeader";
-import SaveBar from "../../components/SaveBar";
+import PageHeader from "@corderohq/shared/components/PageHeader";
+import SaveBar from "@corderohq/shared/components/SaveBar";
 import { editability } from "../../editability";
 import { addMonths, currentYearMonth, formatMonthName, formatYearMonth } from "../../format";
-import { useAsyncData } from "../../hooks/useAsyncData";
-import { useDraftMap } from "../../hooks/useDraftMap";
-import { useLeaveGuard } from "../../hooks/useLeaveGuard";
+import { useAsyncData } from "@corderohq/shared/hooks/useAsyncData";
+import { useDraftMap } from "@corderohq/shared/hooks/useDraftMap";
+import { useLeaveGuard } from "@corderohq/shared/hooks/useLeaveGuard";
 import { useMonthParam } from "../../hooks/useMonthParam";
-import { useSavedFlash } from "../../hooks/useSavedFlash";
-import Button from "../../ui/Button";
-import { describeError } from "../../ui/describeError";
-import EmptyState from "../../ui/EmptyState";
-import ErrorNotice from "../../ui/ErrorNotice";
-import Field from "../../ui/Field";
-import Kpi, { KpiRow } from "../../ui/Kpi";
-import TextInput from "../../ui/TextInput";
+import { useSavedFlash } from "@corderohq/shared/hooks/useSavedFlash";
+import Button from "@corderohq/shared/ui/Button";
+import { describeError } from "@corderohq/shared/ui/describeError";
+import EmptyState from "@corderohq/shared/ui/EmptyState";
+import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
+import Field from "@corderohq/shared/ui/Field";
+import Kpi, { KpiRow } from "@corderohq/shared/ui/Kpi";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import {
     countProblems,
     LABEL_MAX,

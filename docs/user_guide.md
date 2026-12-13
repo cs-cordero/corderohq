@@ -19,14 +19,14 @@ npm install
 cd lambda
 uv sync
 
-# Personal finance frontend dependencies
-cd web/personal-finance
+# Frontend dependencies: one npm workspace for every web app
+cd web
 npm install
 ```
 
 ## Deploy
 
-**Build the personal finance frontend first.** Its stack sends `web/personal-finance/dist` to S3,
+**Build the frontends first.** The personal finance stack sends `web/personal-finance/dist` to S3,
 and not the source. If you skip the build, the deploy sends the previous build again.
 
 **Do not use `npx cdk deploy --all`.** The app still holds the two legacy HSA stacks,
@@ -35,8 +35,8 @@ They bundle the current code, so a deploy of them puts the new code in the old s
 stacks that you deploy:
 
 ```bash
-cd web/personal-finance && npm run build
-cd ../../infra
+cd web && npm run build
+cd ../infra
 npx cdk deploy PlatformStack                # only when the shared resources change
 npx cdk deploy "Platform-dev-*"             # the dev Cognito client and the dev groups
 npx cdk deploy "PersonalFinance-dev-*"
@@ -230,12 +230,16 @@ npm run format             # prettier
 npm run typecheck          # tsc
 ```
 
-### Personal finance frontend
+### Frontends
+
+`web/` is one npm workspace: `shared` and `personal-finance`. Run these from `web/`:
 
 ```bash
-cd web/personal-finance
+cd web
+npm run typecheck
 npm run lint
 npm run format:check
+npm test
 ```
 
 ### The personal finance app: income, accounts, and uploads
