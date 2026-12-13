@@ -81,6 +81,7 @@ function createPersonalFinanceStacks(stage: Stage): void {
         profileTable: data.profileTable,
         accountTable: data.accountTable,
         netWorthSnapshotTable: data.netWorthSnapshotTable,
+        noteTable: data.noteTable,
     });
     web.addStackDependency(platform);
     web.addStackDependency(data);

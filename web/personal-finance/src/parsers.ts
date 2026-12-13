@@ -35,6 +35,8 @@ import type {
     NetWorthPrefill,
     NetWorthRow,
     NetWorthTotals,
+    Note,
+    NoteAuthor,
     OneTimeIncome,
     PairWith,
     ParsedTransaction,
@@ -361,6 +363,28 @@ export function parseAuditEntry(raw: unknown): AuditEntry {
 
 export function parseAuditEntryArray(raw: unknown): AuditEntry[] {
     return arrayOf(raw, parseAuditEntry, "AuditEntry[]");
+}
+
+function parseNoteAuthor(raw: unknown): NoteAuthor | null {
+    if (raw === null) return null;
+    const obj = requireObject(raw, "Note.updatedBy");
+    return { sub: requireString(obj, "sub", "Note.updatedBy"), name: requireString(obj, "name", "Note.updatedBy") };
+}
+
+export function parseNote(raw: unknown): Note {
+    const obj = requireObject(raw, "Note");
+    const updatedAt = obj.updatedAt === null ? null : requireString(obj, "updatedAt", "Note");
+    return {
+        body: requireString(obj, "body", "Note"),
+        version: requireNumber(obj, "version", "Note"),
+        updatedAt,
+        updatedBy: parseNoteAuthor(obj.updatedBy),
+    };
+}
+
+/** The 409 body of a note save from an old version. It holds the newest note. */
+export function parseNoteConflict(raw: unknown): Note {
+    return parseNote(requireObject(raw, "NoteConflict").note);
 }
 
 function parseColumnMapping(raw: unknown): ColumnMapping {

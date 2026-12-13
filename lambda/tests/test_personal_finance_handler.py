@@ -17,6 +17,8 @@ os.environ.setdefault("PLANNED_INCOME_TABLE_NAME", "test-PlannedIncome")
 os.environ.setdefault("PROFILE_TABLE_NAME", "test-Profile")
 os.environ.setdefault("ACCOUNT_TABLE_NAME", "test-Account")
 os.environ.setdefault("NETWORTH_SNAPSHOT_TABLE_NAME", "test-NetWorthSnapshot")
+os.environ.setdefault("NOTE_TABLE_NAME", "test-Note")
+os.environ.setdefault("USER_POOL_ID", "us-east-1_test")
 os.environ.setdefault("SSM_API_KEY_PARAM", "/budget/anthropic-api-key")
 os.environ.setdefault("STAGE", "test")
 
@@ -3408,3 +3410,152 @@ class TestPinnedBudgetAmounts:
         audit = mock_audit.write_entry.call_args.kwargs
         assert audit["action"] == "PIN"
         assert audit["changes"] == {"pinnedAmount": {"before": None, "after": 900}}
+
+
+_NOTE_ITEM = {
+    "noteId": "HOUSEHOLD",
+    "version": 3,
+    "body": "# Plan",
+    "updatedAt": "2026-06-14T12:00:00+00:00",
+    "updatedBy": {"sub": "sub-1", "name": "Chris"},
+}
+
+
+class TestNote:
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_get_before_the_first_save_returns_an_empty_note(self, mock_nt: MagicMock) -> None:
+        mock_nt.get_latest.return_value = None
+
+        result = handler(_make_event("GET", "/api/notes"), None)
+
+        assert result["statusCode"] == 200
+        assert json.loads(result["body"]) == {"body": "", "version": 0, "updatedAt": None, "updatedBy": None}
+
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_get_returns_the_newest_version(self, mock_nt: MagicMock) -> None:
+        mock_nt.get_latest.return_value = _NOTE_ITEM
+
+        result = handler(_make_event("GET", "/api/notes"), None)
+
+        assert json.loads(result["body"]) == {
+            "body": "# Plan",
+            "version": 3,
+            "updatedAt": "2026-06-14T12:00:00+00:00",
+            "updatedBy": {"sub": "sub-1", "name": "Chris"},
+        }
+
+    @patch("corderohq.personal_finance_handler.get_user_display_name", return_value="Chris")
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_put_writes_the_next_version(self, mock_nt: MagicMock, mock_name: MagicMock) -> None:
+        mock_nt.get_latest.return_value = _NOTE_ITEM
+        mock_nt.put_version.return_value = {**_NOTE_ITEM, "version": 4, "body": "# New plan"}
+        event = _make_event("PUT", "/api/notes", body={"body": "# New plan", "baseVersion": 3})
+        event["requestContext"]["authorizer"]["jwt"]["claims"].update({"sub": "sub-1", "username": "user-1"})
+
+        result = handler(event, None)
+
+        assert result["statusCode"] == 200
+        assert json.loads(result["body"])["version"] == 4
+        mock_nt.put_version.assert_called_once_with(4, "# New plan", {"sub": "sub-1", "name": "Chris"})
+        mock_name.assert_called_once_with("us-east-1_test", "user-1", "test@example.com")
+
+    @patch("corderohq.personal_finance_handler.get_user_display_name", return_value="Chris")
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_first_save_writes_version_one(self, mock_nt: MagicMock, _mock_name: MagicMock) -> None:
+        mock_nt.get_latest.return_value = None
+        mock_nt.put_version.return_value = {**_NOTE_ITEM, "version": 1}
+
+        result = handler(_make_event("PUT", "/api/notes", body={"body": "Hello", "baseVersion": 0}), None)
+
+        assert result["statusCode"] == 200
+        assert mock_nt.put_version.call_args.args[:2] == (1, "Hello")
+
+    @patch("corderohq.personal_finance_handler.get_user_display_name", return_value="Chris")
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_an_empty_note_is_a_correct_save(self, mock_nt: MagicMock, _mock_name: MagicMock) -> None:
+        mock_nt.get_latest.return_value = _NOTE_ITEM
+        mock_nt.put_version.return_value = {**_NOTE_ITEM, "version": 4, "body": ""}
+
+        result = handler(_make_event("PUT", "/api/notes", body={"body": "", "baseVersion": 3}), None)
+
+        assert result["statusCode"] == 200
+
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_put_from_an_old_version_returns_409_with_the_newest_note(self, mock_nt: MagicMock) -> None:
+        mock_nt.get_latest.return_value = _NOTE_ITEM
+
+        result = handler(_make_event("PUT", "/api/notes", body={"body": "Mine", "baseVersion": 2}), None)
+
+        assert result["statusCode"] == 409
+        assert json.loads(result["body"])["note"]["version"] == 3
+        mock_nt.put_version.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler.get_user_display_name", return_value="Chris")
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_put_that_loses_the_race_returns_409(self, mock_nt: MagicMock, _mock_name: MagicMock) -> None:
+        from corderohq.aws.dynamodb import NoteVersionConflictError
+
+        newer = {**_NOTE_ITEM, "version": 4, "body": "Theirs"}
+        mock_nt.get_latest.side_effect = [_NOTE_ITEM, newer]
+        mock_nt.put_version.side_effect = NoteVersionConflictError
+
+        result = handler(_make_event("PUT", "/api/notes", body={"body": "Mine", "baseVersion": 3}), None)
+
+        assert result["statusCode"] == 409
+        assert json.loads(result["body"])["note"] == {
+            "body": "Theirs",
+            "version": 4,
+            "updatedAt": "2026-06-14T12:00:00+00:00",
+            "updatedBy": {"sub": "sub-1", "name": "Chris"},
+        }
+
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_put_with_no_change_returns_400(self, mock_nt: MagicMock) -> None:
+        mock_nt.get_latest.return_value = _NOTE_ITEM
+
+        result = handler(_make_event("PUT", "/api/notes", body={"body": "# Plan", "baseVersion": 3}), None)
+
+        assert result["statusCode"] == 400
+        mock_nt.put_version.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_put_over_the_limit_returns_400(self, mock_nt: MagicMock) -> None:
+        result = handler(_make_event("PUT", "/api/notes", body={"body": "a" * 50_001, "baseVersion": 3}), None)
+
+        assert result["statusCode"] == 400
+        mock_nt.get_latest.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler.get_user_display_name", return_value="Chris")
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_the_limit_counts_code_points(self, mock_nt: MagicMock, _mock_name: MagicMock) -> None:
+        # Each emoji is one code point, so 50,000 of them is at the limit. JavaScript `.length` counts each as 2.
+        mock_nt.get_latest.return_value = _NOTE_ITEM
+        mock_nt.put_version.return_value = {**_NOTE_ITEM, "version": 4}
+
+        result = handler(_make_event("PUT", "/api/notes", body={"body": "😀" * 50_000, "baseVersion": 3}), None)
+
+        assert result["statusCode"] == 200
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"baseVersion": 3},
+            {"body": 5, "baseVersion": 3},
+            {"body": "x"},
+            {"body": "x", "baseVersion": "3"},
+            {"body": "x", "baseVersion": True},
+            {"body": "x", "baseVersion": -1},
+        ],
+    )
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_put_with_a_bad_body_returns_400(self, mock_nt: MagicMock, body: dict[str, object]) -> None:
+        result = handler(_make_event("PUT", "/api/notes", body=body), None)
+
+        assert result["statusCode"] == 400
+        mock_nt.put_version.assert_not_called()
+
+    @patch("corderohq.personal_finance_handler._NOTE_TABLE")
+    def test_put_with_no_body_returns_400(self, mock_nt: MagicMock) -> None:
+        result = handler(_make_event("PUT", "/api/notes"), None)
+
+        assert result["statusCode"] == 400

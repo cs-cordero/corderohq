@@ -48,6 +48,11 @@ export const ROUTES: RouteObject[] = [
                     { path: "household", element: <HouseholdPage /> },
                     { path: "audit-log", element: <AuditLogPage /> },
                     { path: "admin", element: <AdminPage /> },
+                    // The Markdown library is large, so the notes page loads in its own chunk.
+                    {
+                        path: "notes",
+                        lazy: async () => ({ Component: (await import("../features/notes/NotesPage")).default }),
+                    },
 
                     // The kit gallery, only in dev. It loads in its own chunk.
                     ...(IS_DEV

@@ -6,6 +6,7 @@ from corderohq.aws.dynamodb.category_group import CategoryGroupTable
 from corderohq.aws.dynamodb.income_source import IncomeSourceTable
 from corderohq.aws.dynamodb.income_summary import compute_income_plan
 from corderohq.aws.dynamodb.net_worth_snapshot import NetWorthSnapshotTable
+from corderohq.aws.dynamodb.note import NOTE_MAX_LENGTH, NoteTable, NoteVersionConflictError
 from corderohq.aws.dynamodb.planned_income import (
     PlannedIncomeTable,
     RecurringIncomeDensifyAdapter,
@@ -19,6 +20,7 @@ from corderohq.aws.dynamodb.transactions import TransactionsTable, get_budget_tr
 from corderohq.aws.dynamodb.util import current_year_month
 
 __all__ = [
+    "NOTE_MAX_LENGTH",
     "AccountTable",
     "AuditAction",
     "BudgetAuditLogTable",
@@ -29,6 +31,8 @@ __all__ = [
     "CategoryTable",
     "IncomeSourceTable",
     "NetWorthSnapshotTable",
+    "NoteTable",
+    "NoteVersionConflictError",
     "PlannedIncomeTable",
     "ProfileTable",
     "RecurringIncomeDensifyAdapter",

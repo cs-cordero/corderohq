@@ -36,6 +36,7 @@ interface PersonalFinanceWebStackProps extends cdk.StackProps {
     readonly profileTable: dynamodb.ITable;
     readonly accountTable: dynamodb.ITable;
     readonly netWorthSnapshotTable: dynamodb.ITable;
+    readonly noteTable: dynamodb.ITable;
     readonly alertTopic: sns.ITopic;
 }
 
@@ -47,7 +48,7 @@ interface PersonalFinanceWebStackProps extends cdk.StackProps {
  * - Cognito User Pool Group: budget-admin-{stage} (admin override authorization for budget feature)
  * - CloudWatch log group: /aws/lambda/personal-finance-handler-{stage}
  * - Lambda function: personal-finance-handler-{stage} (Python 3.13)
- * - IAM policy: DynamoDB read/write on all personal-finance tables (incl. IncomeSource, PlannedIncome, Profile, Account), SSM GetParameter for API key
+ * - IAM policy: DynamoDB read/write on all personal-finance tables (incl. IncomeSource, PlannedIncome, Profile, Account, Note), SSM GetParameter for API key, Cognito AdminGetUser for the name of the user who saves the note
  * - CloudWatch log group: /aws/lambda/budget-scheduled-densify-{stage}
  * - Lambda function: budget-scheduled-densify-{stage} (Python 3.13, cron-driven; densifies Budget and PlannedIncome)
  * - IAM role: scheduler invoke role for the densify Lambda
@@ -56,7 +57,7 @@ interface PersonalFinanceWebStackProps extends cdk.StackProps {
  * - CloudWatch alarm (prod stage only): budget-scheduled-densify-prod-errors → shared alert topic
  * - API Gateway HTTP API: personal-finance-api-{stage} (Cognito JWT authorizer)
  * - Lambda permission: one for the whole HTTP API to invoke personal-finance-handler-{stage}
- * - API Gateway routes: /api/category-groups (+ /{groupId} rename / deactivate / reorder), /api/categories (+ /{categoryId} GET-preview / PUT / DELETE / reactivate / deactivate / reorder), /api/budget/{yearMonth} (+ /replace, /update, /later-changes), /api/transactions (+ /upload, /commit, /update, /delete), /api/income-sources (+ /reorder, /{incomeSourceId} PUT / deactivate / reactivate), /api/income/{yearMonth} (+ /replace, /update, /one-time), /api/summary, /api/audit-log, /api/profiles (GET / POST, + /{profileId} PUT / delete), /api/accounts (+ /reorder, /{accountId} PUT / deactivate / reactivate), /api/net-worth/history, /api/net-worth/{yearMonth} (GET / POST)
+ * - API Gateway routes: /api/category-groups (+ /{groupId} rename / deactivate / reorder), /api/categories (+ /{categoryId} GET-preview / PUT / DELETE / reactivate / deactivate / reorder), /api/budget/{yearMonth} (+ /replace, /update, /later-changes), /api/transactions (+ /upload, /commit, /update, /delete), /api/income-sources (+ /reorder, /{incomeSourceId} PUT / deactivate / reactivate), /api/income/{yearMonth} (+ /replace, /update, /one-time), /api/summary, /api/audit-log, /api/profiles (GET / POST, + /{profileId} PUT / delete), /api/accounts (+ /reorder, /{accountId} PUT / deactivate / reactivate), /api/net-worth/history, /api/net-worth/{yearMonth} (GET / POST), /api/notes (GET / PUT)
  * - S3 bucket: personal-finance-assets-{stage}-{account}-{region} (frontend assets)
  * - CloudFront distribution: S3 origin (frontend) + API Gateway origin (/api/*) + Cognito proxy (/oauth2/*)
  * - Route 53 A record: {stage domain} → CloudFront
@@ -179,6 +180,8 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                 PROFILE_TABLE_NAME: props.profileTable.tableName,
                 ACCOUNT_TABLE_NAME: props.accountTable.tableName,
                 NETWORTH_SNAPSHOT_TABLE_NAME: props.netWorthSnapshotTable.tableName,
+                NOTE_TABLE_NAME: props.noteTable.tableName,
+                USER_POOL_ID: props.userPool.userPoolId,
                 SSM_API_KEY_PARAM: `/personal-finance/${stage}/anthropic-api-key`,
                 STAGE: stage,
             },
@@ -194,6 +197,10 @@ export class PersonalFinanceWebStack extends cdk.Stack {
         props.profileTable.grantReadWriteData(apiHandler);
         props.accountTable.grantReadWriteData(apiHandler);
         props.netWorthSnapshotTable.grantReadWriteData(apiHandler);
+        props.noteTable.grantReadWriteData(apiHandler);
+        // The access token has no given_name claim. The handler reads the name of the user from
+        // Cognito when the user saves the note.
+        props.userPool.grant(apiHandler, "cognito-idp:AdminGetUser");
 
         apiHandler.addToRolePolicy(
             new iam.PolicyStatement({
@@ -376,6 +383,9 @@ export class PersonalFinanceWebStack extends cdk.Stack {
                 path: "/api/net-worth/{yearMonth}",
                 methods: [apigatewayv2.HttpMethod.GET, apigatewayv2.HttpMethod.POST],
             },
+
+            // The shared household note
+            { path: "/api/notes", methods: [apigatewayv2.HttpMethod.GET, apigatewayv2.HttpMethod.PUT] },
         ];
 
         for (const route of routes) {

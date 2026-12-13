@@ -30,6 +30,7 @@ const SECTIONS: NavSection[] = [
             { label: "Income", to: "/income", keepsMonth: true },
             // Also active on /transactions/import.
             { label: "Transactions", to: "/transactions" },
+            { label: "Notes", to: "/notes" },
         ],
     },
     {

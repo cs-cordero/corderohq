@@ -281,6 +281,36 @@ in detail yet. See the code in `networth/` and in `aws/dynamodb/` (`profile.py`,
 +--------------------------+-----------------------+------------+----------------------------+
 ```
 
+### The household note
+
+The household has one shared note: Markdown text that the Notes page shows formatted.
+
+```
++--------------------------+-----------------------+------------+----------------------------+
+| Table                    | PK                    | SK         | Notes                      |
++--------------------------+-----------------------+------------+----------------------------+
+| Note-{stage}             | noteId (always        | version    | One item for each save.    |
+|                          | "HOUSEHOLD")          | (number)   | body, updatedAt, and       |
+|                          |                       |            | updatedBy ({sub, name}).   |
++--------------------------+-----------------------+------------+----------------------------+
+```
+
+- **Each save writes a new item.** No save changes an old item, so the table keeps the full history.
+  To restore an old version, write its `body` as a new version.
+- **The newest item is the note.** A read is one Query, newest first, with `Limit 1`. Before the
+  first save, the table is empty, and the API returns an empty note with version `0`.
+- **Two saves at the same time cannot both win.** The request sends `baseVersion`, the version that
+  the editor started from. The handler writes `baseVersion + 1` with the condition
+  `attribute_not_exists(version)`. A save from an old version, or a save that loses the race, gets a
+  `409` with the newest note. The page then tells the user that another person saved, and offers to
+  load the newest note.
+- **The limit is 50,000 characters.** Both the page and the server count Unicode code points, so an
+  emoji counts as one character on both sides. At a maximum of 4 bytes for each code point, the item
+  stays well below the DynamoDB limit of 400 KB.
+- **The name in `updatedBy` comes from Cognito.** The API gets the access token, which has no
+  `given_name` claim. The handler calls `AdminGetUser` and uses `given_name`, else `email`, else
+  the user name. It keeps each name in memory while the Lambda stays warm.
+
 ### The months on an account
 
 An account stores two months. Each one is the last month in which a thing counts, in the same sense
@@ -610,6 +640,12 @@ Assign** for the bodies and the responses.
 
 API Gateway lists each route explicitly. A route that is not in that list gets a `404` from API
 Gateway, and the Lambda never sees the request.
+
+The household note has two routes. `GET /api/notes` returns `{body, version, updatedAt, updatedBy}`.
+`PUT /api/notes` takes `{body, baseVersion}` and returns the new note. It returns `400` when `body`
+is not a string, when `baseVersion` is not an integer of 0 or more, when the body has more than
+50,000 characters, or when the body is the same as the newest note. It returns `409` with
+`{error, note}` when `baseVersion` is not the newest version. See **The household note**.
 
 The net worth record has its own routes: `/api/profiles/...`,
 `/api/accounts/...`, and `/api/net-worth/...`. See `handler()` in `personal_finance_handler.py`.
@@ -1682,6 +1718,9 @@ the path for a CSV commit.
 | PROFILE_TABLE_NAME          | DynamoDB Profile table            |
 | ACCOUNT_TABLE_NAME          | DynamoDB Account table            |
 | NETWORTH_SNAPSHOT_TABLE_NAME| DynamoDB NetWorthSnapshot table   |
+| NOTE_TABLE_NAME             | DynamoDB Note table               |
+| USER_POOL_ID                | Cognito user pool, for the name   |
+|                             | of the user who saves the note    |
 | INCOME_SOURCE_TABLE_NAME    | DynamoDB IncomeSource table       |
 | PLANNED_INCOME_TABLE_NAME   | DynamoDB PlannedIncome table      |
 | SSM_API_KEY_PARAM           | SSM path to the Anthropic API key |
@@ -1756,6 +1795,7 @@ The routes:
 | `/income` | Income |
 | `/transactions` | Transactions |
 | `/transactions/import` | Import CSV |
+| `/notes` | Notes |
 | `/net-worth` | Net Worth |
 | `/net-worth/record` | Record month |
 | `/accounts` | Accounts |
@@ -1857,6 +1897,15 @@ them" and "Clear the later values". It reports success only after the user choos
 `features/audit-log/AuditLogPage` calls `GET /api/audit-log?limit=N`. The user sets `N` in the UI.
 The default is `10`. The server refuses a limit that is not a whole number from 1 to 200 with a
 `400`. The page shows the most recent entries, and it marks each entry that the admin override made.
+
+### Notes page
+
+`features/notes/NotesPage` calls `GET /api/notes` and `PUT /api/notes`. The page shows the note as
+formatted Markdown with `react-markdown` and `remark-gfm`. The library never renders raw HTML. The
+page also drops each image, and keeps only `http` and `https` links. Edit changes the formatted note
+into a text box, and the save bar holds Cancel and Save. Save stays off when the text did not change
+or when it has more than 50,000 characters. The page loads in its own chunk, because the Markdown
+library is large. See **The household note**.
 
 ### Admin page
 

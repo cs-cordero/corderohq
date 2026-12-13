@@ -21,6 +21,7 @@ interface PersonalFinanceDynamoDbStackProps extends cdk.StackProps {
  * - DynamoDB table: Profile-{stage} (PK: householdId [always "HOUSEHOLD"], SK: personId [ULID])
  * - DynamoDB table: Account-{stage} (PK: accountId [ULID])
  * - DynamoDB table: NetWorthSnapshot-{stage} (PK: yearMonth, SK: accountId)
+ * - DynamoDB table: Note-{stage} (PK: noteId [always "HOUSEHOLD"], SK: version [number])
  */
 export class PersonalFinanceDynamoDbStack extends cdk.Stack {
     readonly categoryGroupTable: dynamodb.Table;
@@ -33,6 +34,7 @@ export class PersonalFinanceDynamoDbStack extends cdk.Stack {
     readonly profileTable: dynamodb.Table;
     readonly accountTable: dynamodb.Table;
     readonly netWorthSnapshotTable: dynamodb.Table;
+    readonly noteTable: dynamodb.Table;
 
     constructor(scope: Construct, id: string, props: PersonalFinanceDynamoDbStackProps) {
         super(scope, id, props);
@@ -137,6 +139,17 @@ export class PersonalFinanceDynamoDbStack extends cdk.Stack {
             tableName: `NetWorthSnapshot-${stage}`,
             partitionKey: { name: "yearMonth", type: dynamodb.AttributeType.STRING },
             sortKey: { name: "accountId", type: dynamodb.AttributeType.STRING },
+            billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+            pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+            removalPolicy,
+        });
+
+        // The shared household note. Each save writes a new item with the next version, and no
+        // save changes an old item. The table therefore keeps the full history of the note.
+        this.noteTable = new dynamodb.Table(this, "NoteTable", {
+            tableName: `Note-${stage}`,
+            partitionKey: { name: "noteId", type: dynamodb.AttributeType.STRING },
+            sortKey: { name: "version", type: dynamodb.AttributeType.NUMBER },
             billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
             pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
             removalPolicy,

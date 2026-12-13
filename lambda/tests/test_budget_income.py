@@ -19,6 +19,8 @@ os.environ.setdefault("PLANNED_INCOME_TABLE_NAME", "test-PlannedIncome")
 os.environ.setdefault("PROFILE_TABLE_NAME", "test-Profile")
 os.environ.setdefault("ACCOUNT_TABLE_NAME", "test-Account")
 os.environ.setdefault("NETWORTH_SNAPSHOT_TABLE_NAME", "test-NetWorthSnapshot")
+os.environ.setdefault("NOTE_TABLE_NAME", "test-Note")
+os.environ.setdefault("USER_POOL_ID", "us-east-1_test")
 os.environ.setdefault("SSM_API_KEY_PARAM", "/budget/anthropic-api-key")
 os.environ.setdefault("STAGE", "test")
 

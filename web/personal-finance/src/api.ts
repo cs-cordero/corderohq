@@ -26,6 +26,7 @@ import {
     parseLaterBudgetChangeArray,
     parseNetWorthHistory,
     parseNetWorthMonth,
+    parseNote,
     parseOneTimeIncomeItem,
     parsePerson,
     parsePersonArray,
@@ -333,3 +334,8 @@ export const fetchSummary = (yearMonth: string) => request(`/summary?month=${yea
 
 // Audit log
 export const fetchAuditLog = (limit = 10) => request(`/audit-log?limit=${limit}`, parseAuditEntryArray);
+
+// The shared household note. A save from an old version gets a 409. See `parseNoteConflict`.
+export const fetchNote = () => request("/notes", parseNote);
+export const saveNote = (body: string, baseVersion: number) =>
+    request("/notes", parseNote, { method: "PUT", ...jsonBody({ body, baseVersion }) });

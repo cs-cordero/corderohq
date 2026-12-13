@@ -1,0 +1,221 @@
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+}
+
+/* The text in place of the content while the data loads. */
+.loading {
+    margin: 0;
+    color: var(--muted);
+}
+
+.editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.textarea {
+    width: 100%;
+    height: 640px;
+    box-sizing: border-box;
+    padding: 20px 22px;
+    border: 1px solid var(--ink);
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: var(--text);
+    line-height: 1.6;
+    resize: vertical;
+    tab-size: 4;
+}
+
+.textarea::placeholder {
+    color: var(--placeholder);
+    opacity: 1;
+}
+
+.textarea[aria-invalid="true"] {
+    border-color: var(--warn);
+}
+
+.foot {
+    display: flex;
+    justify-content: flex-end;
+    font-size: var(--text-small);
+}
+
+.count {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.over {
+    color: var(--warn);
+}
+
+.problem {
+    margin: 0;
+    color: var(--warn);
+    font-size: var(--text-small);
+}
+
+.conflict {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+    padding: 14px 16px;
+    border: 1px solid var(--warn);
+    background: var(--warn-bg);
+}
+
+.conflictText {
+    flex: 1 1 320px;
+    margin: 0;
+}
+
+/* The formatted note. */
+.note {
+    max-width: 820px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    font-size: var(--text);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
+.note :is(h2, h3, h4, h5, h6, p, ul, ol, blockquote, pre, table, hr) {
+    margin: 0;
+}
+
+.note h2 {
+    font-family: var(--font-display);
+    font-size: 32px;
+    font-weight: 400;
+    line-height: 1.2;
+}
+
+.note h3 {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 400;
+    line-height: 1.25;
+}
+
+.note :is(h4, h5, h6) {
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.note :is(h2, h3, h4, h5, h6):not(:first-child) {
+    padding-top: 12px;
+}
+
+.note strong {
+    font-weight: 600;
+}
+
+.note a {
+    color: var(--accent);
+    text-decoration: underline;
+}
+
+.note :is(ul, ol) {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-left: 22px;
+}
+
+.note ul {
+    list-style: square;
+}
+
+.note li::marker {
+    color: var(--muted);
+}
+
+/* A task list item has a check box in place of the marker. */
+.note :global(.contains-task-list) {
+    padding-left: 0;
+    list-style: none;
+}
+
+.note :global(.task-list-item) input {
+    margin: 0 10px 0 0;
+    accent-color: var(--accent);
+    vertical-align: -2px;
+}
+
+.note blockquote {
+    padding: 12px 18px;
+    background: var(--nav-bg);
+    font-style: italic;
+}
+
+.note code {
+    padding: 1px 5px;
+    background: var(--soft);
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+}
+
+.note pre {
+    overflow-x: auto;
+    padding: 14px 16px;
+    background: var(--soft);
+    font-size: 14px;
+    line-height: 1.55;
+}
+
+.note pre code {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+}
+
+.note table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+}
+
+.note :is(th, td) {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+}
+
+.note hr {
+    width: 100%;
+    border: 0;
+    border-top: 1px solid var(--line);
+}
+
+@media (max-width: 760px) {
+    .textarea {
+        height: 520px;
+        padding: 14px;
+        line-height: 1.55;
+    }
+
+    .note h2 {
+        font-size: 28px;
+    }
+
+    .note h3 {
+        font-size: 22px;
+    }
+
+    .note pre {
+        font-size: 13px;
+    }
+}

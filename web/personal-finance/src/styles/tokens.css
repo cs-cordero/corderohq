@@ -56,6 +56,7 @@
     --font-display: "Mioya", Georgia, serif;
     --font-body: "Instrument Sans Variable", system-ui, sans-serif;
     --font-label: "Fraunces Variable", Georgia, serif;
+    --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
     --text: 17px; /* body text: the 14px mockup base at 120% */
     --text-small: 15.5px; /* a 13px mockup value at 120% */

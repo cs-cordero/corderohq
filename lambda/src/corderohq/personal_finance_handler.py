@@ -16,7 +16,9 @@ from corderohq.accounts import (
     resolve_removed_asset_classes,
     validate_asset_class,
 )
+from corderohq.aws.cognito import get_user_display_name
 from corderohq.aws.dynamodb import (
+    NOTE_MAX_LENGTH,
     AccountTable,
     AuditAction,
     BudgetAuditLogTable,
@@ -27,6 +29,8 @@ from corderohq.aws.dynamodb import (
     CategoryTable,
     IncomeSourceTable,
     NetWorthSnapshotTable,
+    NoteTable,
+    NoteVersionConflictError,
     PlannedIncomeTable,
     ProfileTable,
     RecurringIncomeDensifyAdapter,
@@ -102,6 +106,8 @@ _AUDIT_LOG_TABLE = BudgetAuditLogTable(get_env_var("BUDGET_AUDIT_LOG_TABLE_NAME"
 _PROFILE_TABLE = ProfileTable(get_env_var("PROFILE_TABLE_NAME"))
 _ACCOUNT_TABLE = AccountTable(get_env_var("ACCOUNT_TABLE_NAME"))
 _NETWORTH_SNAPSHOT_TABLE = NetWorthSnapshotTable(get_env_var("NETWORTH_SNAPSHOT_TABLE_NAME"))
+_NOTE_TABLE = NoteTable(get_env_var("NOTE_TABLE_NAME"))
+_USER_POOL_ID = get_env_var("USER_POOL_ID")
 _STAGE = get_env_var("STAGE")
 # The text of the 400 for a CSV file with no row that the upload can read. The Import page then shows its empty state.
 NO_ROWS_MESSAGE = "The file has no transactions"
@@ -347,6 +353,12 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         elif path.startswith("/api/net-worth/") and method == "POST":
             year_month = path.split("/")[-1]
             return _post_networth_month(event, year_month, now)
+
+        # The shared household note
+        elif path == "/api/notes" and method == "GET":
+            return _get_note()
+        elif path == "/api/notes" and method == "PUT":
+            return _put_note(event)
 
         else:
             return _response(404, "Not found")
@@ -2741,6 +2753,88 @@ def _get_networth_history() -> dict[str, Any]:
 
 
 # --- Helpers ---
+
+
+# --- The household note ---
+
+
+def _note_view(item: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the note as the API sends it. Before the first save, the note is empty and has version 0."""
+
+    if item is None:
+        return {"body": "", "version": 0, "updatedAt": None, "updatedBy": None}
+    return {
+        "body": item["body"],
+        "version": int(item["version"]),
+        "updatedAt": item["updatedAt"],
+        "updatedBy": item["updatedBy"],
+    }
+
+
+def _note_conflict(latest: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the 409 for a save from an old version. The body holds the newest note."""
+
+    return _json_response(
+        409,
+        json.dumps(
+            {"error": "Another person saved the note after you started to edit it", "note": _note_view(latest)},
+            default=_json_default,
+        ),
+    )
+
+
+def _note_author(event: dict[str, Any]) -> dict[str, str]:
+    """Return the `sub` and the display name of the user who sends the request.
+
+    The access token has no `given_name` claim, so the name comes from Cognito.
+    """
+
+    claims = event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})
+    sub = claims.get("sub", "")
+    username = claims.get("username") or claims.get("cognito:username") or sub
+    fallback = claims.get("email") or username or "unknown"
+    name = get_user_display_name(_USER_POOL_ID, username, fallback) if username else fallback
+    return {"sub": sub, "name": name}
+
+
+def _get_note() -> dict[str, Any]:
+    return _json_response(200, json.dumps(_note_view(_NOTE_TABLE.get_latest()), default=_json_default))
+
+
+def _put_note(event: dict[str, Any]) -> dict[str, Any]:
+    """Save a new version of the note. The body is `{body, baseVersion}`.
+
+    `baseVersion` is the version that the editor started from. If it is not the newest version, another person saved
+    in the meantime: return a 409 with the newest note, and save nothing. The length counts Unicode code points, the
+    same as the page. A body that is the same as the newest note gets a 400, because the page permits no such save.
+    """
+
+    body = _parse_json_body(event)
+    if body is None:
+        return _response(400, "Request body is required")
+
+    text = body.get("body")
+    base_version = body.get("baseVersion")
+    if not isinstance(text, str):
+        return _response(400, "body must be a string")
+    if not isinstance(base_version, int) or isinstance(base_version, bool) or base_version < 0:
+        return _response(400, "baseVersion must be an integer of 0 or more")
+    if len(text) > NOTE_MAX_LENGTH:
+        return _response(400, f"The note must have {NOTE_MAX_LENGTH} characters or fewer")
+
+    latest = _NOTE_TABLE.get_latest()
+    latest_version = int(latest["version"]) if latest is not None else 0
+    if base_version != latest_version:
+        return _note_conflict(latest)
+    latest_body = latest["body"] if latest is not None else ""
+    if text == latest_body:
+        return _response(400, "The note did not change")
+
+    try:
+        item = _NOTE_TABLE.put_version(latest_version + 1, text, _note_author(event))
+    except NoteVersionConflictError:
+        return _note_conflict(_NOTE_TABLE.get_latest())
+    return _json_response(200, json.dumps(_note_view(item), default=_json_default))
 
 
 class _BadRequestError(Exception):

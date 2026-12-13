@@ -612,3 +612,17 @@ export interface NetWorthHistory {
     notes: Record<string, Record<string, string>>; // { yearMonth: { accountId: note } } — only cells with a note
     totals: Record<string, NetWorthTotals>; // { yearMonth: totals }
 }
+
+/** The person who saved a version of the note. */
+export interface NoteAuthor {
+    sub: string;
+    name: string;
+}
+
+/** The shared household note. Before the first save, `version` is 0 and the other fields are empty. */
+export interface Note {
+    body: string;
+    version: number;
+    updatedAt: string | null;
+    updatedBy: NoteAuthor | null;
+}
