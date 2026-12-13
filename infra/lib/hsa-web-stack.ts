@@ -18,7 +18,7 @@ import type { Construct } from "constructs";
 import { addLambdaErrorAlarm } from "./alarms";
 import type { Stage } from "./constants";
 import { createSpaRewriteFunction } from "./spa-rewrite";
-import { AUTH_DOMAIN, hsaDomain } from "./constants";
+import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, hsaDomain } from "./constants";
 
 // The folder that the frontend deployment reads. The React app does not exist yet, so a committed
 // placeholder page fills it. When the app exists, this path becomes "../web/hsa/dist".
@@ -48,9 +48,10 @@ interface HsaWebStackProps extends cdk.StackProps {
  * - API Gateway HTTP API: hsa-api-{stage} (Cognito JWT authorizer with the stage client)
  * - Lambda permission: one for the whole HTTP API to invoke hsa-api-handler-{stage}
  * - API Gateway routes: /api/ledger (GET / PUT), /api/receipt (GET / DELETE), /api/uploads (POST),
- *   /api/receipts/analyze (POST), /api/receipts/commit (POST), /api/drift (GET)
+ *   /api/receipts/analyze (POST), /api/receipts/commit (POST), /api/drift (GET), /api/auth/* (POST, no
+ *   authorizer: sign-in, code, passkey/start, passkey/finish, callback, refresh, sign-out)
  * - S3 bucket: corderohq-hsa-assets-{stage}-{account}-{region} (frontend assets)
- * - CloudFront distribution: S3 origin (frontend) + API Gateway origin (/api/*) + Cognito proxy (/oauth2/*)
+ * - CloudFront distribution: S3 origin (frontend) + API Gateway origin (/api/*)
  * - CloudFront Function: hsa-spa-rewrite-{stage} (sends each app route of the default behavior to /index.html)
  * - Route 53 A record: {stage domain} → CloudFront
  * - S3 BucketDeployment: the frontend folder → assets bucket (CloudFront invalidation in prod,
@@ -123,6 +124,8 @@ export class HsaWebStack extends cdk.Stack {
                 SSM_PATIENTS_PARAM: patientsParam,
                 APP_NAME: "hsa",
                 STAGE: stage,
+                COGNITO_CLIENT_ID: props.userPoolClient.userPoolClientId,
+                COGNITO_HOSTED_ORIGIN: `https://${AUTH_DOMAIN}`,
             },
         });
 
@@ -189,6 +192,17 @@ export class HsaWebStack extends cdk.Stack {
             });
         }
 
+        // The sign-in routes have no JWT authorizer, because the user has no token yet. The handler sends
+        // them to auth_routes.py, which accepts only POST with a JSON body.
+        for (const path of AUTH_ROUTE_PATHS) {
+            httpApi.addRoutes({
+                path,
+                methods: [apigatewayv2.HttpMethod.POST],
+                integration,
+                authorizer: new apigatewayv2.HttpNoneAuthorizer(),
+            });
+        }
+
         return httpApi;
     }
 
@@ -229,13 +243,6 @@ export class HsaWebStack extends cdk.Stack {
                 // This policy forwards every viewer header, and that includes Authorization.
                 "/api/*": {
                     origin: new origins.HttpOrigin(apiOriginDomain),
-                    viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-                    cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-                    originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-                    allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
-                },
-                "/oauth2/*": {
-                    origin: new origins.HttpOrigin(AUTH_DOMAIN),
                     viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
                     cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
                     originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,

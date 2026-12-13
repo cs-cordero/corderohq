@@ -23,6 +23,8 @@ os.environ.setdefault("NOTE_TABLE_NAME", "test-Note")
 os.environ.setdefault("USER_POOL_ID", "us-east-1_test")
 os.environ.setdefault("SSM_API_KEY_PARAM", "/budget/anthropic-api-key")
 os.environ.setdefault("STAGE", "test")
+os.environ.setdefault("COGNITO_CLIENT_ID", "test-client")
+os.environ.setdefault("COGNITO_HOSTED_ORIGIN", "https://auth.example.com")
 os.environ.setdefault("APP_NAME", "personal-finance")
 
 from corderohq.aws.dynamodb import (

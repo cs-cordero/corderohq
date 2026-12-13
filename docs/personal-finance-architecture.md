@@ -121,17 +121,11 @@ The app layer. It makes a Lambda handler in Python 3.13, which can read and writ
 `GetParameter`. It then makes an API Gateway HTTP API with a Cognito JWT authorizer, and a
 CloudFront distribution. That distribution serves both the React frontend and the API.
 
-The CloudFront distribution has three behaviors:
+The CloudFront distribution has two behaviors:
 
 - **Default** → the S3 origin, which serves the static React build. The cache is off in dev.
-- **`/api/*`** → the API Gateway origin. It forwards every viewer header, so that the
-  `Authorization` Bearer token reaches the Lambda. The cache is off.
-- **`/oauth2/*`** → the Cognito hosted-UI domain origin. The cache is off.
-
-`/oauth2/*` goes through CloudFront on purpose. Cognito then shares an origin with the app, so the
-code exchange after the hosted page can use the cookies and headers of that origin. No CORS is
-necessary. The sign-in page and the token refresh call the Cognito API directly
-(`cognito-idp.{region}.amazonaws.com`), and that API permits CORS.
+- **`/api/*`** → the API Gateway origin. It forwards every viewer header and every cookie, so that
+  the `Authorization` Bearer token and the refresh cookie reach the Lambda. The cache is off.
 
 ### How They Connect
 
@@ -398,30 +392,37 @@ believe the check is complete.
 ```
 Browser --> CloudFront --> S3 (React app)
                 |
-                +--> /api/*    --> API Gateway --> Lambda (budget_handler.handler)
+                +--> /api/*      --> API Gateway --> Lambda (personal_finance_handler.handler)
                 |     (JWT auth via Cognito User Pool authorizer)
                 |
-                +--> /oauth2/* --> Cognito hosted UI (same-origin)
+                +--> /api/auth/* --> API Gateway --> the same Lambda (no authorizer)
 ```
 
-The frontend signs the user in on its own page, `/login`. The default sign-in uses a passkey. The
-page sends the email to the Cognito API with `InitiateAuth` (`USER_AUTH`, with
-`PREFERRED_CHALLENGE` set to `WEB_AUTHN`). Cognito answers with the `WEB_AUTHN` challenge and the
-options for the browser. The browser asks the user for the passkey, and the page sends the signed
-answer with `RespondToAuthChallenge`. Cognito then returns the tokens. A passkey counts as MFA, so
-no TOTP code is necessary.
+The frontend signs the user in on its own page, `/login`. The page never calls Cognito for a
+sign-in. It calls the sign-in routes of the API, `POST /api/auth/*`, and the Lambda calls Cognito.
+Only the server can set an HttpOnly cookie, so every step that returns a refresh token goes through
+these routes. The routes are in `corderohq/auth_routes.py`, and every API of the platform uses them.
+See **The sign-in routes** below.
+
+The default sign-in uses a passkey. `/api/auth/passkey/start` calls `InitiateAuth` (`USER_AUTH`,
+with `PREFERRED_CHALLENGE` set to `WEB_AUTHN`), and returns the options for the browser. The browser
+asks the user for the passkey, and the page sends the signed answer to `/api/auth/passkey/finish`,
+which calls `RespondToAuthChallenge`. A passkey counts as MFA, so no TOTP code is necessary. A
+passkey works only on `corderohq.com` and its subdomains, so on `localhost` the page starts with the
+password.
 
 Cognito needs the user name to start a passkey sign-in. It has no flow that finds the user from the
 passkey. So after a good sign-in, the page keeps the email in `localStorage`. On the next visit, the
 page shows "Sign in as ..." and one button. "Use a different account" clears the stored email.
 
-A small "Sign in with Password" link in the footer opens the password sign-in. The page sends the
-email and the password with `InitiateAuth` (`USER_PASSWORD_AUTH`). Cognito answers with the
-`SOFTWARE_TOKEN_MFA` challenge, and the page sends the TOTP code with `RespondToAuthChallenge`.
+A small "Sign in with Password" link in the footer opens the password sign-in.
+`/api/auth/sign-in` sends the email and the password with `InitiateAuth` (`USER_PASSWORD_AUTH`).
+Cognito answers with the `SOFTWARE_TOKEN_MFA` challenge, and `/api/auth/code` sends the TOTP code
+with `RespondToAuthChallenge`.
 
-A signed-in user adds a passkey with "Add a passkey" in the sidebar. The app calls
-`StartWebAuthnRegistration`, the browser makes the passkey, and the app sends it to
-`CompleteWebAuthnRegistration`.
+A signed-in user adds a passkey with "Add a passkey" in the sidebar. This needs only the access
+token, so the browser calls Cognito directly: `StartWebAuthnRegistration`, then the browser makes
+the passkey, then `CompleteWebAuthnRegistration`.
 
 The user pool needs three settings for passkeys, all in `PlatformStack`:
 
@@ -438,18 +439,55 @@ The user pool needs three settings for passkeys, all in `PlatformStack`:
 Three rare steps have no screen in the app: the first sign-in with a temporary password
 (`NEW_PASSWORD_REQUIRED`), the TOTP setup (`MFA_SETUP`), and a password reset
 (`PasswordResetRequiredException`). For these, the app sends the user to the Cognito hosted page. It
-uses the authorization-code flow with PKCE, and `/callback` exchanges the code for the tokens. The
-user types the email and the password again there.
+uses the authorization-code flow with PKCE. `/callback` sends the code and the PKCE verifier to
+`/api/auth/callback`, and the Lambda exchanges them at the `/oauth2/token` endpoint of the hosted
+page. The user types the email and the password again there.
 
-The app keeps the tokens in `sessionStorage`. It sends the access token on each API call, as
-`Authorization: Bearer ...`. Near the expiry it gets new tokens with `REFRESH_TOKEN_AUTH`, and it
-permits only one such request at a time. Without a session, each page of the shell goes to `/login`,
-and the sign-in comes back to that page. The sign-out revokes the refresh token, and then goes
-through the Cognito logout page, which clears the session of the hosted page.
+### The sign-in routes
+
+| Route | What it does |
+|---|---|
+| `POST /api/auth/sign-in` | `InitiateAuth` with `USER_PASSWORD_AUTH`. Returns the code step, or the hosted-page step. |
+| `POST /api/auth/code` | `RespondToAuthChallenge` with the TOTP code. |
+| `POST /api/auth/passkey/start` | `InitiateAuth` with `USER_AUTH` and `WEB_AUTHN`. Returns the options for the browser prompt. |
+| `POST /api/auth/passkey/finish` | `RespondToAuthChallenge` with the signed passkey answer. |
+| `POST /api/auth/callback` | Exchanges the code of the hosted page at `/oauth2/token`, with the PKCE verifier. |
+| `POST /api/auth/refresh` | `InitiateAuth` with `REFRESH_TOKEN_AUTH` and the refresh token of the cookie. |
+| `POST /api/auth/sign-out` | `RevokeToken` on the refresh token of the cookie, and clears the cookie. |
+
+- **The cookie.** A finished sign-in sets `chq-refresh-{stage}` to the refresh token, on
+  `.corderohq.com`, with `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`, and a
+  `Max-Age` of one day, the same as the refresh token validity of the client. The page script
+  cannot read it. Every site of the stage uses the same Cognito client, so the cookie works on
+  every site of the stage.
+- **The tokens in the page.** The response holds the access token and the ID token, and never the
+  refresh token. The page keeps them in memory only. Before the first render, `main.tsx` calls
+  `/api/auth/refresh`. A reload, or a visit from another site of the stage, therefore needs no new
+  sign-in.
+- **The access check.** A sign-in sets the cookie only if the groups in the access token open this
+  app on this stage (`groups_grant_access` in `access.py`). Else the route returns `403` with the
+  type `NoAccess`, and it revokes the new refresh token. A refresh for a user with no access to this
+  app also returns `403`, but the cookie stays, because it can still open another app of the stage.
+- **No authorizer, and JSON only.** API Gateway sends these routes with no JWT authorizer, because
+  the user has no token yet. The handler sends `/api/auth/*` to `auth_routes.py` before its own
+  access check. Each route accepts only `POST` with `Content-Type: application/json`. A form on
+  another site cannot send that, so it cannot make a call with the cookie.
+- **Errors.** A refusal returns `{type, message}`. `type` is the Cognito error name, such as
+  `NotAuthorizedException`, or `NoAccess`, `NoSession`, `PasskeyUnavailable`, or
+  `TokenExchangeFailed`. The sign-in page reads `type` to choose its message.
+- **Local dev.** The Vite proxy removes the domain of the cookie with `cookieDomainRewrite`, so the
+  browser keeps it for `localhost`. A browser accepts a `Secure` cookie on `http://localhost`.
+
+The app sends the access token on each API call, as `Authorization: Bearer ...`. Near the expiry it
+calls `/api/auth/refresh`, and it permits only one such request at a time. Without a session, each
+page of the shell goes to `/login`, and the sign-in comes back to that page. The sign-out calls
+`/api/auth/sign-out`, which signs the user out of every site of the stage. Then it goes through the
+Cognito logout page, which clears the session of the hosted page.
 
 ## API Routes (Lambda)
 
-Every route needs a JWT, and every route sits under `/api`. The handler reads
+Every route sits under `/api`. Every route needs a JWT, except the sign-in routes under
+`/api/auth/` (see **The sign-in routes**). The handler reads
 `(method, rawPath)`, and sends each request to a private function.
 
 The server checks each request in full, because a client can send any body. A body that is not a
@@ -1744,6 +1782,12 @@ the path for a CSV commit.
 | INCOME_SOURCE_TABLE_NAME    | DynamoDB IncomeSource table       |
 | PLANNED_INCOME_TABLE_NAME   | DynamoDB PlannedIncome table      |
 | SSM_API_KEY_PARAM           | SSM path to the Anthropic API key |
+| APP_NAME                    | "personal-finance", for the       |
+|                             | access check of the groups        |
+| COGNITO_CLIENT_ID           | The Cognito client of the stage,  |
+|                             | for the sign-in routes            |
+| COGNITO_HOSTED_ORIGIN       | The origin of the hosted page,    |
+|                             | for the code exchange             |
 +-----------------------------+-----------------------------------+
 ```
 
@@ -2019,8 +2063,8 @@ The frontend unit tests are the `*.test.ts` files in `web/personal-finance/src/`
   Amplify package, and the gain is small for this app.
 - **The hosted page for the rare steps** — A new password, the TOTP setup, and a password reset
   happen rarely, so the app sends the user to the Cognito hosted page for them. The hosted page
-  uses the authorization-code flow with PKCE, with no client secret in the browser. Its
-  `/oauth2/*` path comes from the app's own origin, so the code exchange needs no CORS.
+  uses the authorization-code flow with PKCE, with no client secret in the browser. The Lambda
+  does the code exchange, so that it can set the refresh cookie.
 - **An LLM finds the columns** — It reads a CSV from any bank, and the app needs no parser for each
   one.
 - **An explanation for each budget change** — Every change writes an audit entry with a reason that

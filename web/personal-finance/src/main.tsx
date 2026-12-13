@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import ConfigError from "@corderohq/shared/pages/ConfigError";
 import { applyStoredTheme } from "@corderohq/shared/theme";
+import { restoreSession } from "@corderohq/shared/auth";
 import { loadConfig } from "@corderohq/shared/config";
 import "@corderohq/shared/styles/tokens.css";
 import "@corderohq/shared/styles/fonts.css";
@@ -19,7 +20,10 @@ installPressRelease();
 
 const root = createRoot(document.getElementById("root")!);
 
+// The tokens live in memory only. Before the first render, get them again from the refresh cookie, so that a
+// reload or a visit from another site of the stage needs no new sign-in.
 loadConfig()
+    .then(restoreSession)
     .then(() => {
         root.render(
             <StrictMode>

@@ -32,6 +32,7 @@ from corderohq.archiver.ledger_rows import (
 )
 from corderohq.archiver.ledger_store import append_ledger_entries
 from corderohq.archiver.limits import EARLIEST_ELIGIBLE_DATE, MAX_RECEIPT_BYTES, RECEIPT_CONTENT_TYPES
+from corderohq.auth_routes import AuthSettings, handle_auth, is_auth_path
 from corderohq.aws.s3 import (
     LedgerConflictError,
     delete_object,
@@ -60,6 +61,12 @@ _PROCESSOR_FUNCTION_NAME = get_env_var("PROCESSOR_FUNCTION_NAME")
 _SSM_PATIENTS_PARAM = get_env_var("SSM_PATIENTS_PARAM")
 _APP_NAME = get_env_var("APP_NAME")
 _STAGE = get_env_var("STAGE")
+_AUTH_SETTINGS = AuthSettings(
+    client_id=get_env_var("COGNITO_CLIENT_ID"),
+    hosted_origin=get_env_var("COGNITO_HOSTED_ORIGIN"),
+    app_name=_APP_NAME,
+    stage=_STAGE,
+)
 
 _LAMBDA_CLIENT = boto3.client("lambda")
 
@@ -96,6 +103,10 @@ def handle(event: dict[str, Any], context: Any) -> dict[str, Any]:
         path = event["rawPath"]
         claims = event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})
         LOGGER.info("Request from %s: %s %s", claims.get("email", "unknown"), method, path)
+
+        # The sign-in routes have no token yet. They check the access themselves before they set the cookie.
+        if is_auth_path(path):
+            return handle_auth(event, _AUTH_SETTINGS)
 
         # The access check comes before the route, so that a new route cannot skip it.
         if not has_app_access(event, _APP_NAME, _STAGE):

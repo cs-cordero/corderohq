@@ -23,6 +23,7 @@ const _BAD_PASSWORD = "That email and password don’t match.";
 const _NO_PASSKEY = "No passkey works for that email.";
 const _CANCELLED = "The passkey sign-in was cancelled.";
 const _WRONG_HOST = "Passkeys work only on corderohq.com. Use your password.";
+const _NO_ACCESS = "This account has no access to this app. Ask an admin to add you.";
 
 // The relying party ID of the user pool is corderohq.com. A browser accepts a passkey only on that domain or a
 // subdomain of it. The local dev server runs on localhost, so there the page starts with the password step.
@@ -59,6 +60,7 @@ type Step =
 // The text for an error of the password step.
 function passwordError(error: unknown): string {
     if (!(error instanceof CognitoError)) return _NO_SERVICE;
+    if (error.type === "NoAccess") return _NO_ACCESS;
     if (error.type === "TooManyRequestsException" || error.type === "LimitExceededException") return _TOO_MANY;
     if (error.type === "NotAuthorizedException") {
         return /attempts exceeded/i.test(error.message) ? _TOO_MANY : _BAD_PASSWORD;
@@ -71,6 +73,7 @@ function passkeyError(error: unknown): string {
     if (isPasskeyCancelled(error)) return _CANCELLED;
     if (error instanceof DOMException && error.name === "SecurityError") return _WRONG_HOST;
     if (!(error instanceof CognitoError)) return _NO_SERVICE;
+    if (error.type === "NoAccess") return _NO_ACCESS;
     if (error.type === "PasskeyUnsupported") return error.message;
     if (error.type === "PasskeyUnavailable" || error.type === "NotAuthorizedException") {
         return /attempts exceeded/i.test(error.message) ? _TOO_MANY : _NO_PASSKEY;
@@ -175,6 +178,9 @@ export default function SignInPage({ onSignedIn }: { onSignedIn?: () => void }) 
         } catch (err) {
             if (!(err instanceof CognitoError)) {
                 setError(_NO_SERVICE);
+            } else if (err.type === "NoAccess") {
+                switchTo("password");
+                setError(_NO_ACCESS);
             } else if (err.type === "CodeMismatchException" || err.type === "ExpiredCodeException") {
                 setCode("");
                 setError(_BAD_CODE);

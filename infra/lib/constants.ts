@@ -18,6 +18,17 @@ export const INBOUND_RULE_SET_NAME = "corderohq-inbound";
 export const PERSONAL_FINANCE_LOCAL_ORIGIN = "http://localhost:5174";
 export const HSA_LOCAL_ORIGIN = "http://localhost:5175";
 
+// The sign-in routes of corderohq/auth_routes.py. Every API of the platform has them, with no JWT authorizer.
+export const AUTH_ROUTE_PATHS = [
+    "/api/auth/sign-in",
+    "/api/auth/code",
+    "/api/auth/passkey/start",
+    "/api/auth/passkey/finish",
+    "/api/auth/callback",
+    "/api/auth/refresh",
+    "/api/auth/sign-out",
+] as const;
+
 export function personalFinanceDomain(stage: Stage): string {
     return stage === "prod" ? PERSONAL_FINANCE_DOMAIN : `dev.${PERSONAL_FINANCE_DOMAIN}`;
 }
