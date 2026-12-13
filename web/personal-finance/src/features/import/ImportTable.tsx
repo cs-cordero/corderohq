@@ -1,14 +1,14 @@
 import { useState } from "react";
 import CategorySelect from "../../components/CategorySelect";
 import { formatDayShort } from "../../format";
-import table from "../../styles/table.module.css";
+import table from "@corderohq/shared/styles/table.module.css";
 import { BUDGET_TREATMENT_LABELS, BUDGET_TREATMENTS, type BudgetTreatment, type Category } from "../../types";
-import Button from "../../ui/Button";
-import { cx } from "../../ui/cx";
-import IconButton from "../../ui/IconButton";
-import Pagination from "../../ui/Pagination";
-import Select from "../../ui/Select";
-import TextInput from "../../ui/TextInput";
+import Button from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import IconButton from "@corderohq/shared/ui/IconButton";
+import Pagination from "@corderohq/shared/ui/Pagination";
+import Select from "@corderohq/shared/ui/Select";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import { NOTE_MAX } from "../transactions/transactions.logic";
 import {
     acceptBlocked,

@@ -1,11 +1,11 @@
 import { useState } from "react";
 import LockedMonthBanner from "../../components/LockedMonthBanner";
-import SaveBar from "../../components/SaveBar";
-import typeStyles from "../../styles/type.module.css";
+import SaveBar from "@corderohq/shared/components/SaveBar";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
 import type { Category, SignCheck } from "../../types";
-import Button from "../../ui/Button";
-import { cx } from "../../ui/cx";
-import InlineConfirm from "../../ui/InlineConfirm";
+import Button from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import InlineConfirm from "@corderohq/shared/ui/InlineConfirm";
 import {
     commitState,
     dateRangeText,

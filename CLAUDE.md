@@ -14,11 +14,13 @@ usual tasks.
 
 - `infra/` — AWS CDK infrastructure (TypeScript 5.x, Node.js)
 - `lambda/` — Lambda function code (Python 3.13)
-- `web/` — All frontend source, one folder for each app
+- `web/` — All frontend source, one folder for each app. `web/` is one npm workspace with one
+  lockfile, one ESLint config, and one Prettier config. Run `npm install` and the checks from `web/`.
     - `web/hsa/` — Static frontend for the HSA app
     - `web/root/` — Static landing page for corderohq.com
     - `web/personal-finance/` — React frontend for the personal finance app
-    - `web/shared/` — Assets that every frontend uses, such as the favicon
+    - `web/shared/` — The package `@corderohq/shared`: the TypeScript code that every React app uses
+      (in `src/`), and the assets that every frontend uses, such as the favicon
 - `docs/` — Project documentation
 
 ## Coding Standards

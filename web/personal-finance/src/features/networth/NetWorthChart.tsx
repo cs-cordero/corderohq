@@ -1,8 +1,8 @@
 import { type PointerEvent, useState } from "react";
 import Money from "../../components/Money";
 import { formatMoney, formatYearMonth } from "../../format";
-import typeStyles from "../../styles/type.module.css";
-import { cx } from "../../ui/cx";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
+import { cx } from "@corderohq/shared/ui/cx";
 import { abbrev, axisFor, type Range, xLabels } from "./networth.logic";
 import styles from "./NetWorth.module.css";
 

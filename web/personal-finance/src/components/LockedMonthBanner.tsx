@@ -1,6 +1,6 @@
 import { useAdmin } from "../admin";
 import { editability } from "../editability";
-import Icon from "../ui/Icon";
+import Icon from "@corderohq/shared/ui/Icon";
 import styles from "./LockedMonthBanner.module.css";
 
 const DEFAULT_OVERRIDE_MESSAGE = "Admin override is on. Changes to this locked month are recorded in the audit log.";

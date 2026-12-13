@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { IS_DEV } from "../dev";
+import { IS_DEV } from "@corderohq/shared/dev";
 import { clearSimulatedDate, getSimulatedDate, setSimulatedDate } from "../simulated_date";
-import Button from "../ui/Button";
-import { cx } from "../ui/cx";
-import TextInput from "../ui/TextInput";
+import Button from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import styles from "./DevBanner.module.css";
 
 /** The thin strip above the shell in dev mode, with the control for a simulated date. */

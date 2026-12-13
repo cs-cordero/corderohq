@@ -1,12 +1,12 @@
 import { useId, useState } from "react";
-import typeStyles from "../../styles/type.module.css";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
 import type { Account } from "../../types";
-import Button, { LinkButton } from "../../ui/Button";
-import { cx } from "../../ui/cx";
-import ErrorNotice from "../../ui/ErrorNotice";
-import Field from "../../ui/Field";
-import Icon from "../../ui/Icon";
-import Select from "../../ui/Select";
+import Button, { LinkButton } from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
+import Field from "@corderohq/shared/ui/Field";
+import Icon from "@corderohq/shared/ui/Icon";
+import Select from "@corderohq/shared/ui/Select";
 import styles from "./Import.module.css";
 
 interface UploadStepProps {

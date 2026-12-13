@@ -1,5 +1,5 @@
-import Icon from "../ui/Icon";
-import Toggletip from "../ui/Toggletip";
+import Icon from "@corderohq/shared/ui/Icon";
+import Toggletip from "@corderohq/shared/ui/Toggletip";
 import styles from "./CarryMarker.module.css";
 
 /** "pin" is an amount for this month only. "arrow" is a new amount from this month on. */

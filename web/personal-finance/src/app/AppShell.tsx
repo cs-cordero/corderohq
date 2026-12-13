@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Outlet, useLocation } from "react-router";
 import { useAdmin } from "../admin";
-import { CognitoError, getCurrentUserName, isPasskeyCancelled, registerPasskey, signOut } from "../auth";
+import { CognitoError, getCurrentUserName, isPasskeyCancelled, registerPasskey, signOut } from "@corderohq/shared/auth";
 import DevBanner from "../components/DevBanner";
 import DevSimulationInfoModal from "../components/DevSimulationInfoModal";
 import { readMonthParam } from "../hooks/useMonthParam";
-import Icon from "../ui/Icon";
-import { cx } from "../ui/cx";
+import Icon from "@corderohq/shared/ui/Icon";
+import { cx } from "@corderohq/shared/ui/cx";
 import SidebarNav from "./SidebarNav";
 import ThemeToggle from "./ThemeToggle";
 import styles from "./AppShell.module.css";

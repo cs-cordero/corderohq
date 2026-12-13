@@ -8,29 +8,29 @@ import {
     fetchTransactions,
     updateTransaction,
 } from "../../api";
-import LeaveDialog from "../../components/LeaveDialog";
+import LeaveDialog from "@corderohq/shared/components/LeaveDialog";
 import LockedMonthBanner from "../../components/LockedMonthBanner";
 import Money from "../../components/Money";
-import PageHeader from "../../components/PageHeader";
+import PageHeader from "@corderohq/shared/components/PageHeader";
 import { editability } from "../../editability";
 import { currentYearMonth, formatDayShort, formatMonthName, formatYearMonth } from "../../format";
-import { useAsyncData } from "../../hooks/useAsyncData";
-import { useLeaveGuard } from "../../hooks/useLeaveGuard";
+import { useAsyncData } from "@corderohq/shared/hooks/useAsyncData";
+import { useLeaveGuard } from "@corderohq/shared/hooks/useLeaveGuard";
 import { useMonthParam } from "../../hooks/useMonthParam";
-import table from "../../styles/table.module.css";
-import typeStyles from "../../styles/type.module.css";
+import table from "@corderohq/shared/styles/table.module.css";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
 import { BUDGET_TREATMENT_LABELS, type Transaction } from "../../types";
-import Button, { LinkButton } from "../../ui/Button";
-import { cx } from "../../ui/cx";
-import EmptyState from "../../ui/EmptyState";
-import ErrorNotice from "../../ui/ErrorNotice";
-import Field from "../../ui/Field";
-import Icon from "../../ui/Icon";
-import SegmentedControl from "../../ui/SegmentedControl";
-import Select from "../../ui/Select";
-import Switch from "../../ui/Switch";
-import Tag from "../../ui/Tag";
-import TextInput from "../../ui/TextInput";
+import Button, { LinkButton } from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import EmptyState from "@corderohq/shared/ui/EmptyState";
+import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
+import Field from "@corderohq/shared/ui/Field";
+import Icon from "@corderohq/shared/ui/Icon";
+import SegmentedControl from "@corderohq/shared/ui/SegmentedControl";
+import Select from "@corderohq/shared/ui/Select";
+import Switch from "@corderohq/shared/ui/Switch";
+import Tag from "@corderohq/shared/ui/Tag";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import TransactionFormFields from "./TransactionFormFields";
 import {
     addFormDirty,

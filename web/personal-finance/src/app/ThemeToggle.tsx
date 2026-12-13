@@ -1,4 +1,4 @@
-import { useTheme } from "./theme";
+import { useTheme } from "@corderohq/shared/theme";
 import styles from "./AppShell.module.css";
 
 export default function ThemeToggle() {

@@ -1,6 +1,6 @@
 import { editability, graceLastDay } from "../editability";
 import { formatDayShort, monthTense } from "../format";
-import Tag from "../ui/Tag";
+import Tag from "@corderohq/shared/ui/Tag";
 
 /** The state of a budget month next to the page title: Locked, Grace period, Current, or Upcoming. */
 export default function MonthStateTag({ month }: { month: string }) {

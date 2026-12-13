@@ -3,7 +3,7 @@ import DeductionRows from "../../components/DeductionRows";
 import Money from "../../components/Money";
 import ScopeChoice from "../../components/ScopeChoice";
 import { formatMonthShort, formatYearMonth } from "../../format";
-import table from "../../styles/table.module.css";
+import table from "@corderohq/shared/styles/table.module.css";
 import {
     DEDUCTION_KIND_LABELS,
     type IncomeMonthRecurring,
@@ -12,14 +12,14 @@ import {
     PAYMENTS_PER_MONTH,
     type PayFrequency,
 } from "../../types";
-import Button from "../../ui/Button";
-import { cx } from "../../ui/cx";
-import Field from "../../ui/Field";
-import MoneyInput from "../../ui/MoneyInput";
+import Button from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import Field from "@corderohq/shared/ui/Field";
+import MoneyInput from "@corderohq/shared/ui/MoneyInput";
 import MonthPicker from "../../ui/MonthPicker";
-import Select from "../../ui/Select";
-import Tag from "../../ui/Tag";
-import TextInput from "../../ui/TextInput";
+import Select from "@corderohq/shared/ui/Select";
+import Tag from "@corderohq/shared/ui/Tag";
+import TextInput from "@corderohq/shared/ui/TextInput";
 import {
     endedBefore,
     fieldProblems,

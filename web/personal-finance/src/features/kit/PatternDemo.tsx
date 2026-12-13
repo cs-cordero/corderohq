@@ -1,16 +1,16 @@
 import { useState } from "react";
-import LeaveDialog from "../../components/LeaveDialog";
+import LeaveDialog from "@corderohq/shared/components/LeaveDialog";
 import Money from "../../components/Money";
-import SaveBar from "../../components/SaveBar";
-import { useDraftMap } from "../../hooks/useDraftMap";
-import { useLeaveGuard } from "../../hooks/useLeaveGuard";
-import { useSavedFlash } from "../../hooks/useSavedFlash";
-import table from "../../styles/table.module.css";
-import typeStyles from "../../styles/type.module.css";
-import Button from "../../ui/Button";
-import { cx } from "../../ui/cx";
-import MoneyInput from "../../ui/MoneyInput";
-import Switch from "../../ui/Switch";
+import SaveBar from "@corderohq/shared/components/SaveBar";
+import { useDraftMap } from "@corderohq/shared/hooks/useDraftMap";
+import { useLeaveGuard } from "@corderohq/shared/hooks/useLeaveGuard";
+import { useSavedFlash } from "@corderohq/shared/hooks/useSavedFlash";
+import table from "@corderohq/shared/styles/table.module.css";
+import typeStyles from "@corderohq/shared/styles/type.module.css";
+import Button from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import MoneyInput from "@corderohq/shared/ui/MoneyInput";
+import Switch from "@corderohq/shared/ui/Switch";
 import styles from "./KitPage.module.css";
 
 interface DemoRow {

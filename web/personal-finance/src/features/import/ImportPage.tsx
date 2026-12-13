@@ -1,26 +1,26 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useAdmin } from "../../admin";
+import { ApiError } from "@corderohq/shared/apiError";
 import {
-    ApiError,
     commitTransactions,
     fetchAllAccounts,
     fetchAllCategories,
     fetchTransactions,
     uploadTransactions,
 } from "../../api";
-import LeaveDialog from "../../components/LeaveDialog";
-import PageHeader from "../../components/PageHeader";
-import { useAsyncData } from "../../hooks/useAsyncData";
-import { useLeaveGuard } from "../../hooks/useLeaveGuard";
+import LeaveDialog from "@corderohq/shared/components/LeaveDialog";
+import PageHeader from "@corderohq/shared/components/PageHeader";
+import { useAsyncData } from "@corderohq/shared/hooks/useAsyncData";
+import { useLeaveGuard } from "@corderohq/shared/hooks/useLeaveGuard";
 import { parseCommitValidationsFromError } from "../../parsers";
 import { type Account, canTakeUpload } from "../../types";
-import Button, { LinkButton } from "../../ui/Button";
-import { cx } from "../../ui/cx";
-import { describeError } from "../../ui/describeError";
-import EmptyState from "../../ui/EmptyState";
-import ErrorNotice from "../../ui/ErrorNotice";
-import Icon from "../../ui/Icon";
+import Button, { LinkButton } from "@corderohq/shared/ui/Button";
+import { cx } from "@corderohq/shared/ui/cx";
+import { describeError } from "@corderohq/shared/ui/describeError";
+import EmptyState from "@corderohq/shared/ui/EmptyState";
+import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
+import Icon from "@corderohq/shared/ui/Icon";
 import {
     acceptFlag,
     applyCommitValidations,

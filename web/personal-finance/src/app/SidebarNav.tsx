@@ -1,8 +1,8 @@
 import { NavLink, useLocation } from "react-router";
 import { useAdmin } from "../admin";
-import { IS_DEV } from "../dev";
+import { IS_DEV } from "@corderohq/shared/dev";
 import { readMonthParam } from "../hooks/useMonthParam";
-import { cx } from "../ui/cx";
+import { cx } from "@corderohq/shared/ui/cx";
 import styles from "./AppShell.module.css";
 
 interface NavItem {
