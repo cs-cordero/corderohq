@@ -364,12 +364,13 @@ export function cellKey(rowKey: string, field: EditableField): string {
 const _FIELD_OF_API = new Map<string, EditableField>(EDITABLE_FIELDS.map((field) => [_API_FIELD[field], field]));
 
 /**
- * Put the problems of a refused save on their cells. `sent` is the list of rows of the save, in its order. A
- * problem that belongs to no cell, such as a changed id, goes to `general`.
+ * Put the problems of a refused save on their cells. `sent` is the list of rows of the save, in its order: the
+ * ledger rows, or the entries of an upload. A problem that belongs to no cell, such as a changed id, goes to
+ * `general`.
  */
 export function placeServerErrors(
     errors: readonly FieldError[],
-    sent: readonly WorkRow[],
+    sent: readonly { key: string }[],
 ): { cells: Map<string, string>; general: string[] } {
     const cells = new Map<string, string>();
     const general: string[] = [];
@@ -380,12 +381,6 @@ export function placeServerErrors(
         else general.push(error.message);
     }
     return { cells, general };
-}
-
-/** The receipt key of a receipt URI: the part after the bucket. */
-export function receiptKey(uri: string, rules: RowRules): string {
-    const bucketPrefix = rules.receiptUriPrefix.slice(0, rules.receiptUriPrefix.length - "receipts/".length);
-    return uri.slice(bucketPrefix.length);
 }
 
 /** A patient name of the ledger as the page shows it, such as "Alex" for "ALEX". */

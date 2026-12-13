@@ -11,8 +11,9 @@ import Button from "@corderohq/shared/ui/Button";
 import { cx } from "@corderohq/shared/ui/cx";
 import { describeError } from "@corderohq/shared/ui/describeError";
 import ErrorNotice from "@corderohq/shared/ui/ErrorNotice";
-import { fetchLedger, fetchReceiptUrl, saveLedger } from "../../api";
+import { fetchLedger, saveLedger } from "../../api";
 import { parseFieldErrors } from "../../parsers";
+import { openReceipt } from "../../receipts";
 import type { Ledger } from "../../types";
 import LedgerCards from "./LedgerCards";
 import {
@@ -27,7 +28,6 @@ import {
     newRow,
     patientLabel,
     placeServerErrors,
-    receiptKey,
     reimbursableTotal,
     rulesOf,
     type SortState,
@@ -202,23 +202,8 @@ export default function LedgerPage() {
         }
     };
 
-    const openReceipt = (uri: string) => {
-        // Open the tab now, while the click still counts as a user action, so that the browser does not block it.
-        const tab = window.open("about:blank", "_blank");
-        fetchReceiptUrl(receiptKey(uri, rules)).then(
-            (url) => {
-                if (tab) {
-                    tab.opener = null;
-                    tab.location.href = url;
-                } else {
-                    window.location.assign(url);
-                }
-            },
-            (err: unknown) => {
-                tab?.close();
-                setNote(`Couldn’t open the receipt: ${describeError(err)}`);
-            },
-        );
+    const viewReceipt = (uri: string) => {
+        openReceipt(uri).catch((err: unknown) => setNote(`Couldn’t open the receipt: ${describeError(err)}`));
     };
 
     const status = saveError ?? (invalid ? "Fix the cells outlined in orange." : "Ready to save");
@@ -325,7 +310,7 @@ export default function LedgerPage() {
                     filters={filters}
                     onFilter={filterBy}
                     onChange={changeCell}
-                    onOpenReceipt={openReceipt}
+                    onOpenReceipt={viewReceipt}
                     problem={problem}
                 />
             </div>
@@ -338,7 +323,7 @@ export default function LedgerPage() {
                     onToggleOpen={(key) => setOpenKey(openKey === key ? null : key)}
                     onChange={changeCell}
                     onRemove={(key) => removeRows(new Set([key]))}
-                    onOpenReceipt={openReceipt}
+                    onOpenReceipt={viewReceipt}
                     problem={problem}
                 />
             </div>
