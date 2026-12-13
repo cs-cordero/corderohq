@@ -25,6 +25,8 @@ const LEDGER = {
     categories: ["Medical"],
     reimbursed_values: ["No", "Yes"],
     limits: { max_receipt_bytes: 10485760, content_types: ["application/pdf"], earliest_eligible_date: "2024-01-01" },
+    receipt_uri_prefix: "s3://bucket/receipts/",
+    max_text_lengths: { provider: 200, description: 500, notes: 1000 },
 };
 
 describe("parseLedger", () => {

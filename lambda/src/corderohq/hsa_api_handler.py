@@ -20,6 +20,7 @@ from corderohq.access import has_app_access
 from corderohq.archiver.fields import Category, Reimbursed, parse_patients
 from corderohq.archiver.ledger import LedgerEntry
 from corderohq.archiver.ledger_rows import (
+    MAX_TEXT_LENGTH,
     FieldError,
     LedgerValidationError,
     RowRules,
@@ -185,6 +186,9 @@ def _ledger_body(ledger_csv: str | None, etag: str | None) -> dict[str, Any]:
             "content_types": sorted(RECEIPT_CONTENT_TYPES),
             "earliest_eligible_date": EARLIEST_ELIGIBLE_DATE.isoformat(),
         },
+        # The page checks the same rules as a save. A receipt URI must start with this prefix.
+        "receipt_uri_prefix": receipt_uri(_BUCKET, "receipts/"),
+        "max_text_lengths": MAX_TEXT_LENGTH,
     }
 
 

@@ -38,6 +38,10 @@ export interface Ledger {
     categories: string[];
     reimbursedValues: string[];
     limits: ReceiptLimits;
+    /** A receipt URI must start with this prefix: the receipts folder of the bucket of this stage. */
+    receiptUriPrefix: string;
+    /** The longest value of each free-text field, by the field name of the API. */
+    maxTextLengths: Record<string, number>;
 }
 
 /** One problem of a save. `row` is the index of the row in the request. */

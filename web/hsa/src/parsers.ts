@@ -79,7 +79,19 @@ export function parseLedger(raw: unknown): Ledger {
         categories: stringArray(obj.categories, "Ledger.categories"),
         reimbursedValues: stringArray(obj.reimbursed_values, "Ledger.reimbursed_values"),
         limits: parseLimits(obj.limits),
+        receiptUriPrefix: requireString(obj, "receipt_uri_prefix", "Ledger"),
+        maxTextLengths: parseNumberMap(obj.max_text_lengths, "Ledger.max_text_lengths"),
     };
+}
+
+function parseNumberMap(raw: unknown, label: string): Record<string, number> {
+    const obj = requireObject(raw, label);
+    const numbers: Record<string, number> = {};
+    for (const [name, value] of Object.entries(obj)) {
+        if (typeof value !== "number") throw new Error(`${label}.${name} must be a number`);
+        numbers[name] = value;
+    }
+    return numbers;
 }
 
 function parseFieldError(raw: unknown): FieldError {

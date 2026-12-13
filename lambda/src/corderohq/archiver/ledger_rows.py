@@ -21,7 +21,8 @@ _AMOUNT_PATTERN = re.compile(r"^-?\d+(\.\d{1,2})?$")
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 
-_MAX_TEXT_LENGTH = {"provider": 200, "description": 500, "notes": 1000}
+# The longest value of each free-text field. The page checks the same limits.
+MAX_TEXT_LENGTH = {"provider": 200, "description": 500, "notes": 1000}
 
 
 @dataclass
@@ -227,7 +228,7 @@ def check_field(name: str, value: str, rules: RowRules) -> str | None:
         return None if value in {r.value for r in Reimbursed} else "Use Yes or No"
     if name == "receipt_s3_uri":
         return None if value == "" or rules.is_receipt_uri(value) else "Use a receipt URI of this ledger's bucket"
-    limit = _MAX_TEXT_LENGTH.get(name)
+    limit = MAX_TEXT_LENGTH.get(name)
     if limit is not None and len(value) > limit:
         return f"Use at most {limit} characters"
     return None
