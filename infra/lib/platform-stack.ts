@@ -46,6 +46,8 @@ interface PlatformStackProps extends cdk.StackProps {
  * - Budget: corderohq-monthly-budget ($10 USD, whole account, alerts at 50/80/100% → alert topic)
  * - SES receipt rule set: corderohq-inbound (shared by every app and stage; each app stack adds its
  *   own rules; a person activates it by hand)
+ * - SSM parameter: /corderohq/deploy-marker/{stack name} (the git state of the last deploy; see
+ *   deploy-marker.ts)
  */
 export class PlatformStack extends cdk.Stack {
     userPool!: cognito.UserPool;

@@ -18,7 +18,7 @@ import type { Construct } from "constructs";
 import { addLambdaErrorAlarm } from "./alarms";
 import type { Stage } from "./constants";
 import { createSpaRewriteFunction } from "./spa-rewrite";
-import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, appUrls, hsaDomain } from "./constants";
+import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, LAMBDA_ASSET_EXCLUDE, appUrls, hsaDomain } from "./constants";
 
 // The build of the React app. Run `npm run build` in web/ before a deploy.
 const _FRONTEND_DIR = "../web/hsa/dist";
@@ -55,6 +55,8 @@ interface HsaWebStackProps extends cdk.StackProps {
  * - Route 53 A record: {stage domain} → CloudFront
  * - S3 BucketDeployment: web/hsa/dist → assets bucket (CloudFront invalidation in prod, config.json
  *   injection)
+ * - SSM parameter: /corderohq/deploy-marker/{stack name} (the git state of the last deploy; see
+ *   deploy-marker.ts)
  */
 export class HsaWebStack extends cdk.Stack {
     constructor(scope: Construct, id: string, props: HsaWebStackProps) {
@@ -99,6 +101,7 @@ export class HsaWebStack extends cdk.Stack {
             runtime: lambda.Runtime.PYTHON_3_13,
             handler: "corderohq.hsa_api_handler.handle",
             code: lambda.Code.fromAsset("../lambda", {
+                exclude: LAMBDA_ASSET_EXCLUDE,
                 bundling: {
                     image: lambda.Runtime.PYTHON_3_13.bundlingImage,
                     user: "root",

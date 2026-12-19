@@ -22,6 +22,8 @@ usual tasks.
     - `web/shared/` — The package `@corderohq/shared`: the TypeScript code that every React app uses
       (in `src/`), and the assets that every frontend uses, such as the favicon
 - `docs/` — Project documentation
+- `deploy.sh` — Deploys dev, prod, or both, and shows what each stage runs. The code is in
+  `lambda/scripts/deploy.py`.
 
 ## Coding Standards
 

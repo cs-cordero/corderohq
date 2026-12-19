@@ -26,6 +26,8 @@ interface HsaDataStackProps extends cdk.StackProps {
  *   raw-emails/, raw-uploads/, and pending/; CORS for the presigned upload from the site; RETAIN in
  *   prod, DESTROY with auto-delete in dev)
  * - Custom resource and Lambda function (dev stage only): the auto-delete of the objects
+ * - SSM parameter: /corderohq/deploy-marker/{stack name} (the git state of the last deploy; see
+ *   deploy-marker.ts)
  */
 export class HsaDataStack extends cdk.Stack {
     readonly bucket: s3.Bucket;

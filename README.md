@@ -92,15 +92,14 @@ cd lambda && uv run pytest
 
 ## Deploy
 
-**Build the frontends first.** The personal finance stack deploys `web/personal-finance/dist`, and
-the HSA web stack deploys `web/hsa/dist`, not the source. `npm run build` in `web/` builds both. If you skip the build, the deploy sends the previous build again.
-
-**Do not use `npx cdk deploy --all`.** It deploys every prod stack too. Name the stacks that you
-deploy, and deploy a prod stack only from main. See `docs/user_guide.md`.
+Use `./deploy.sh` from the repo root. It runs the checks, builds everything again, and deploys
+every stack of a stage. A prod deploy needs a clean `main` that matches `origin/main`. See
+`docs/user_guide.md`.
 
 ```bash
-cd web && npm run build
-cd ../infra && npx cdk deploy "PersonalFinance-dev-*"
+./deploy.sh status   # what dev and prod run now
+./deploy.sh dev      # every dev stack
+./deploy.sh prod     # the shared stacks, then every prod stack
 ```
 
 For a new AWS account, read `docs/user_guide.md` before you deploy. `DnsStack` must be
