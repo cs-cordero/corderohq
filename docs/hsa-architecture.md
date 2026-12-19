@@ -222,7 +222,10 @@ The server checks every rule that the page checks, and returns `400` when a rule
 
 ### Claude (`claude_client.py`)
 
-The app uses Claude Haiku, because it costs less. The system prompt tells Claude to find each
+The app uses Claude Haiku, because it costs less. The code names no model. `latest_haiku()` in
+`claude_models.py` asks the Anthropic Models API for the newest active model in the Haiku line
+that accepts images and PDFs. If the Models API fails, or if no model qualifies, the receipt
+fails, and the failure email tells you. The system prompt tells Claude to find each
 out-of-pocket transaction on its own. Claude keeps what the patient pays — the copay, the
 coinsurance, and the deductible. It ignores what the insurance pays, and it ignores adjustments.
 The patient names come from the SSM parameter of the stage, so they stay out of the repo.

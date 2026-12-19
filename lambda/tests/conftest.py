@@ -16,6 +16,22 @@ os.environ.setdefault("SNS_ALERT_TOPIC_ARN", "arn:aws:sns:us-east-1:123456789012
 
 from corderohq.hsa.ledger import LedgerEntry
 
+_TEST_MODEL = "claude-haiku-test"
+
+
+@pytest.fixture(autouse=True)
+def _fixed_claude_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each caller of latest_haiku() a fixed model, so that a test needs no Models API.
+
+    tests/test_claude_models.py tests latest_haiku() itself, through its own module.
+    """
+
+    def fixed(*_args: object, **_kwargs: object) -> str:
+        return _TEST_MODEL
+
+    monkeypatch.setattr("corderohq.claude_client.latest_haiku", fixed)
+    monkeypatch.setattr("corderohq.budget.csv_import.llm.latest_haiku", fixed)
+
 
 @pytest.fixture
 def sample_ledger_entry() -> LedgerEntry:

@@ -4,6 +4,7 @@ from typing import Any
 
 from corderohq.aws.ssm import get_ssm_param
 from corderohq.budget.csv_import.directions import TransactionKind
+from corderohq.claude_models import latest_haiku
 from corderohq.util import get_env_var
 
 LOGGER = logging.getLogger(__name__)
@@ -81,13 +82,16 @@ def _call_llm(api_key: str, system: str, user_text: str) -> str:
 
     prompt = TextBlockParam(type="text", text=user_text)
 
+    # The token limit also holds the thinking of the model, so it is much larger than the answer.
     response = client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=4096,
+        model=latest_haiku(client),
+        max_tokens=16000,
         system=system,
         messages=[{"role": "user", "content": [prompt]}],
     )
 
+    if response.stop_reason == "refusal":
+        raise ValueError("The LLM refused the request")
     if response.stop_reason == "max_tokens":
         raise ValueError("The LLM answer was cut off at the token limit")
 

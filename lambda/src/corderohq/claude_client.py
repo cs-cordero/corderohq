@@ -16,11 +16,15 @@ from anthropic.types import (
     TextBlockParam,
 )
 
+from corderohq.claude_models import Capability, latest_haiku
 from corderohq.hsa.fields import UNKNOWN_PATIENT, Category
 from corderohq.hsa.images import prepare_image_for_claude
 from corderohq.hsa.limits import ReceiptLimitError
 
 logger = logging.getLogger(__name__)
+
+# A receipt comes as an image or as a PDF, so the model must accept both.
+_RECEIPT_NEEDS = frozenset({Capability.IMAGE_INPUT, Capability.PDF_INPUT})
 
 _SYSTEM_PROMPT_TEMPLATE = """\
 You are an HSA (Health Savings Account) eligibility expert. Analyze the provided receipt \
@@ -151,14 +155,23 @@ def check_hsa_eligibility(
 
     logger.info("Calling Claude API: content_type=%s, data_size=%d bytes", content_type, len(attachment_data))
 
+    # The token limit also holds the thinking of the model, so it is much larger than the answer.
     response = client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=8192,
+        model=latest_haiku(client, _RECEIPT_NEEDS),
+        max_tokens=16000,
         system=_system_prompt(patients),
         messages=[{"role": "user", "content": [content_block, prompt]}],
     )
 
-    logger.info("Claude API returned: stop_reason=%s, content_blocks=%d", response.stop_reason, len(response.content))
+    logger.info(
+        "Claude API returned: model=%s, stop_reason=%s, content_blocks=%d",
+        response.model,
+        response.stop_reason,
+        len(response.content),
+    )
+
+    if response.stop_reason == "refusal":
+        raise ValueError("Claude refused to analyze the document")
 
     response_text = ""
     for block in response.content:

@@ -7,6 +7,7 @@ import pytest
 from anthropic.types import TextBlock
 
 from corderohq.claude_client import check_hsa_eligibility
+from corderohq.claude_models import Capability
 
 _PATIENTS = ("ALEX", "SAM", "UNKNOWN")
 
@@ -145,15 +146,19 @@ def test_pdf_content_type_uses_document_block(mock_anthropic_cls: MagicMock) -> 
     assert content[0]["type"] == "document"
 
 
+@patch("corderohq.claude_client.latest_haiku", return_value="claude-haiku-9-9")
 @patch("corderohq.claude_client.anthropic.Anthropic")
-def test_uses_correct_model(mock_anthropic_cls: MagicMock) -> None:
+def test_uses_the_latest_haiku_that_reads_images_and_pdfs(
+    mock_anthropic_cls: MagicMock, mock_latest_haiku: MagicMock
+) -> None:
     mock_client = MagicMock()
     mock_anthropic_cls.return_value = mock_client
     mock_client.messages.create.return_value = _make_response([_single_eligible_item()])
 
     check_hsa_eligibility("api-key", b"data", "image/jpeg", _PATIENTS)
-    call_kwargs = mock_client.messages.create.call_args[1]
-    assert call_kwargs["model"] == "claude-haiku-4-5-20251001"
+
+    mock_latest_haiku.assert_called_once_with(mock_client, frozenset({Capability.IMAGE_INPUT, Capability.PDF_INPUT}))
+    assert mock_client.messages.create.call_args.kwargs["model"] == "claude-haiku-9-9"
 
 
 @patch("corderohq.claude_client.anthropic.Anthropic")
