@@ -98,6 +98,10 @@ from corderohq.util import YEAR_MONTH_PATTERN, get_env_var
 
 LOGGER = logging.getLogger(__name__)
 
+# The Lambda runtime shows only WARNING and higher by default. INFO on the package logger shows the INFO lines of
+# every corderohq module, such as the model selection and the CSV import steps.
+logging.getLogger("corderohq").setLevel(logging.INFO)
+
 _CATEGORY_GROUP_TABLE = CategoryGroupTable(get_env_var("CATEGORY_GROUP_TABLE_NAME"))
 _CATEGORY_TABLE = CategoryTable(get_env_var("CATEGORY_TABLE_NAME"))
 _BUDGET_TABLE = BudgetTable(get_env_var("BUDGET_TABLE_NAME"))

@@ -1634,6 +1634,12 @@ SSM:
 The upload loads the saved transactions of each upload month, and of the month before and after
 it, for the duplicates and the pair match. The bank category and the amounts never go to the LLM.
 
+The code names no model. `latest_haiku()` in `claude_models.py` asks the Anthropic Models API for
+the newest active model in the Haiku line that supports low effort, so the import moves to a new
+Haiku without a code change. Each call asks for low effort, because the API Gateway stops waiting
+after 30 seconds, and the model thinks less at low effort. The HSA receipt reader uses the same function. If the Models API fails, or if it lists no
+active Haiku, the upload fails. A refusal from the model also fails the upload.
+
 ### The other side of a row
 
 After the sign step, an amount is positive for money out and negative for money in, from the point
