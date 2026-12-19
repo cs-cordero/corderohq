@@ -54,3 +54,18 @@ export function appUrls(stage: Stage): Record<string, string> {
 export function hsaMailDomain(stage: Stage): string {
     return hsaDomain(stage);
 }
+
+// The files in lambda/ that no Lambda bundle uses. The CDK names each Lambda asset with a hash of the
+// source folder, so a change to one of these files must not give the Lambdas new code.
+export const LAMBDA_ASSET_EXCLUDE = [
+    ".venv",
+    ".pytest_cache",
+    ".ruff_cache",
+    "**/__pycache__",
+    "**/.DS_Store",
+    "tests",
+    "scripts",
+    "debug_local.py",
+    "uv.lock",
+    ".python-version",
+];

@@ -22,6 +22,8 @@ interface PersonalFinanceDynamoDbStackProps extends cdk.StackProps {
  * - DynamoDB table: Account-{stage} (PK: accountId [ULID])
  * - DynamoDB table: NetWorthSnapshot-{stage} (PK: yearMonth, SK: accountId)
  * - DynamoDB table: Note-{stage} (PK: noteId [always "HOUSEHOLD"], SK: version [number])
+ * - SSM parameter: /corderohq/deploy-marker/{stack name} (the git state of the last deploy; see
+ *   deploy-marker.ts)
  */
 export class PersonalFinanceDynamoDbStack extends cdk.Stack {
     readonly categoryGroupTable: dynamodb.Table;

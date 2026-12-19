@@ -25,6 +25,8 @@ interface PlatformAuthStackProps extends cdk.StackProps {
  * - Cognito User Pool Group: all-access-{stage} (every app of the stage; RETAIN)
  * - Cognito User Pool Group: personal-finance-admin-{stage} (edits in a locked month, and the hard
  *   delete of a category; RETAIN)
+ * - SSM parameter: /corderohq/deploy-marker/{stack name} (the git state of the last deploy; see
+ *   deploy-marker.ts)
  */
 export class PlatformAuthStack extends cdk.Stack {
     readonly userPoolClient: cognito.UserPoolClient;

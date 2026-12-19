@@ -10,7 +10,7 @@ import * as sns from "aws-cdk-lib/aws-sns";
 import type { Construct } from "constructs";
 import { addLambdaErrorAlarm } from "./alarms";
 import type { Stage } from "./constants";
-import { hsaMailDomain } from "./constants";
+import { LAMBDA_ASSET_EXCLUDE, hsaMailDomain } from "./constants";
 
 interface HsaReceiptsStackProps extends cdk.StackProps {
     readonly stage: Stage;
@@ -44,6 +44,8 @@ interface HsaReceiptsStackProps extends cdk.StackProps {
  * - SES email identity: {stage mail domain} (Easy DKIM; RETAIN in prod)
  * - Route 53 CNAME records: the three DKIM records of {stage mail domain}
  * - Route 53 MX record: {stage mail domain} → inbound-smtp.us-east-1.amazonaws.com
+ * - SSM parameter: /corderohq/deploy-marker/{stack name} (the git state of the last deploy; see
+ *   deploy-marker.ts)
  */
 export class HsaReceiptsStack extends cdk.Stack {
     readonly handler: lambda.Function;
@@ -103,6 +105,7 @@ export class HsaReceiptsStack extends cdk.Stack {
             runtime: lambda.Runtime.PYTHON_3_13,
             handler: "corderohq.receipt_handler.process_receipt",
             code: lambda.Code.fromAsset("../lambda", {
+                exclude: LAMBDA_ASSET_EXCLUDE,
                 bundling: {
                     image: lambda.Runtime.PYTHON_3_13.bundlingImage,
                     user: "root",

@@ -26,34 +26,61 @@ npm install
 
 ## Deploy
 
-**Build the frontends first.** The personal finance stack sends `web/personal-finance/dist` to S3,
-and the HSA web stack sends `web/hsa/dist`, not the source. `npm run build` in `web/` builds both. If you skip the build, the deploy sends the previous build again.
+Use `./deploy.sh` from the repo root. Run `./deploy.sh --help` to see the commands and the options.
 
-**Do not use `npx cdk deploy --all`.** It deploys every prod stack too. Name the stacks that you
-deploy, and deploy a prod stack only from main:
+```bash
+aws login                # the script uses the AWS credentials of your shell
+./deploy.sh status       # what dev and prod run now
+./deploy.sh dev          # every dev stack
+./deploy.sh prod         # the shared stacks, then every prod stack
+./deploy.sh all          # the shared stacks and every dev stack, then every prod stack
+```
+
+A deploy does these steps:
+
+1. For `prod` and `all`, it checks for the branch `main`, a clean working tree, and
+   `main == origin/main`. Then it asks you to type `prod`.
+2. It runs `./check.sh --no-fix`. A failure stops the deploy.
+3. It removes `infra/cdk.out` and the old builds. Then it builds the web apps and runs `cdk synth`.
+4. It deploys each stack of the target with `cdk deploy --exclusively`.
+5. It shows the status.
+
+`--force` skips step 2 for `dev`. For `prod` and `all`, you must give `--force` and
+`--seriously-force-on-prod` together. Then the script skips steps 1 and 2.
+
+The script puts each stack in a group by its name. A name with `-dev-` or `-prod-` belongs to that
+stage. A name with no stage, such as `PlatformStack`, is shared. A shared stack deploys only with
+`prod` or `all`. Give a new stack a name that obeys this rule.
+
+### The deploy marker
+
+On each synth, `infra/lib/deploy-marker.ts` reads the git state: the commit, the branch, and
+whether the working tree is dirty. A dirty tree also gets a hash of the uncommitted changes. The
+marker goes into every stack as an SSM parameter and as the stack output `DeployMarker`.
+
+Every deploy writes the marker, also a deploy with `npx cdk deploy`. `./deploy.sh status` reads the
+output of each stack and compares dev with prod in your local git history. A stage shows **MIXED**
+when its stacks run different states, and **UNKNOWN** when no stack has a marker.
+
+### Deploy by hand
+
+You can still deploy one stack with the CDK. The status command shows the result. To deploy one
+stack alone, and to leave the stacks it depends on as they are, use `--exclusively`:
 
 ```bash
 cd web && npm run build
 cd ../infra
-npx cdk deploy PlatformStack                # only when the shared resources change
-npx cdk deploy "Platform-dev-*"             # the dev Cognito client and the dev groups
-npx cdk deploy "PersonalFinance-dev-*"
-npx cdk deploy "Hsa-dev-*"
+npx cdk deploy Hsa-dev-WebStack --exclusively
 ```
 
-Use `prod` in place of `dev` for the prod stacks.
+**Do not use `npx cdk deploy --all`.** It deploys every prod stack too.
 
 The CDK does the rest. It builds the Lambdas, and that includes Ghostscript. It makes the AWS
 resources, sends the web UI, and sets the permissions. The Lambda builds run in Docker, because
 some dependencies need a compiler.
 
 The stacks deploy in this order: `DnsStack`, then `PlatformStack`, then `Platform-{stage}-AuthStack`,
-then the app stacks. To deploy one stack alone, and to leave the stacks it depends on as they are,
-use `--exclusively`:
-
-```bash
-npx cdk deploy Hsa-dev-WebStack --exclusively
-```
+then the app stacks.
 
 ### First-time setup, after the first deploy
 

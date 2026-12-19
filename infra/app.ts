@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import * as cdk from "aws-cdk-lib";
+import { addDeployMarker, readDeployMarker } from "./lib/deploy-marker";
 import { DnsStack } from "./lib/dns-stack";
 import { HsaDataStack } from "./lib/hsa-data-stack";
 import { HsaReceiptsStack } from "./lib/hsa-receipts-stack";
@@ -127,4 +128,12 @@ for (const stage of ["prod", "dev"] as const) {
     const auth = createPlatformAuthStack(stage);
     createPersonalFinanceStacks(stage, auth);
     createHsaStacks(stage, auth);
+}
+
+// Put the git state of this synth into every stack. `./deploy.sh status` reads it back from the stack outputs.
+const deployMarker = readDeployMarker();
+for (const child of app.node.children) {
+    if (child instanceof cdk.Stack) {
+        addDeployMarker(child, deployMarker);
+    }
 }

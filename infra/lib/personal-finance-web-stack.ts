@@ -20,7 +20,7 @@ import type { Construct } from "constructs";
 import { addLambdaErrorAlarm } from "./alarms";
 import type { Stage } from "./constants";
 import { createSpaRewriteFunction } from "./spa-rewrite";
-import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, appUrls, personalFinanceDomain } from "./constants";
+import { AUTH_DOMAIN, AUTH_ROUTE_PATHS, LAMBDA_ASSET_EXCLUDE, appUrls, personalFinanceDomain } from "./constants";
 
 interface PersonalFinanceWebStackProps extends cdk.StackProps {
     readonly stage: Stage;
@@ -66,6 +66,8 @@ interface PersonalFinanceWebStackProps extends cdk.StackProps {
  * - CloudFront Function: personal-finance-spa-rewrite-{stage} (sends each app route of the default behavior to /index.html)
  * - Route 53 A record: {stage domain} → CloudFront
  * - S3 BucketDeployment: web/personal-finance/dist → assets bucket (CloudFront invalidation, config.json injection)
+ * - SSM parameter: /corderohq/deploy-marker/{stack name} (the git state of the last deploy; see
+ *   deploy-marker.ts)
  */
 export class PersonalFinanceWebStack extends cdk.Stack {
     constructor(scope: Construct, id: string, props: PersonalFinanceWebStackProps) {
@@ -109,6 +111,7 @@ export class PersonalFinanceWebStack extends cdk.Stack {
             runtime: lambda.Runtime.PYTHON_3_13,
             handler: "corderohq.personal_finance_handler.handler",
             code: lambda.Code.fromAsset("../lambda", {
+                exclude: LAMBDA_ASSET_EXCLUDE,
                 bundling: {
                     image: lambda.Runtime.PYTHON_3_13.bundlingImage,
                     user: "root",
@@ -196,6 +199,7 @@ export class PersonalFinanceWebStack extends cdk.Stack {
             runtime: lambda.Runtime.PYTHON_3_13,
             handler: "corderohq.scheduled_densify.handler",
             code: lambda.Code.fromAsset("../lambda", {
+                exclude: LAMBDA_ASSET_EXCLUDE,
                 bundling: {
                     image: lambda.Runtime.PYTHON_3_13.bundlingImage,
                     user: "root",

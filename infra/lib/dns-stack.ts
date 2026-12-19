@@ -14,6 +14,8 @@ import { ROOT_DOMAIN } from "./constants";
  * - Route 53 hosted zone: corderohq.com (registrar nameservers delegate here)
  * - Route 53 MX record: corderohq.com → null MX (RFC 7505, accepts no mail)
  * - Route 53 TXT record: corderohq.com → SPF hard fail (sends no mail)
+ * - SSM parameter: /corderohq/deploy-marker/{stack name} (the git state of the last deploy; see
+ *   deploy-marker.ts)
  */
 export class DnsStack extends cdk.Stack {
     readonly rootZone: route53.HostedZone;
