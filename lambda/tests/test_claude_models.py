@@ -19,7 +19,9 @@ def _empty_cache() -> Iterator[None]:
     claude_models._SELECTED.clear()
 
 
-def _model(model_id: str, line: str | None, year: int, images: bool = True, pdfs: bool = True) -> SimpleNamespace:
+def _model(
+    model_id: str, line: str | None, year: int, images: bool = True, pdfs: bool = True, low_effort: bool = True
+) -> SimpleNamespace:
     return SimpleNamespace(
         id=model_id,
         display_name=model_id,
@@ -28,6 +30,7 @@ def _model(model_id: str, line: str | None, year: int, images: bool = True, pdfs
         capabilities=SimpleNamespace(
             image_input=SimpleNamespace(supported=images),
             pdf_input=SimpleNamespace(supported=pdfs),
+            effort=SimpleNamespace(low=SimpleNamespace(supported=low_effort)),
         ),
     )
 
@@ -58,6 +61,15 @@ def test_skips_a_newer_haiku_without_the_needed_capabilities() -> None:
 
     assert latest_haiku(client, _RECEIPT_NEEDS) == "claude-haiku-5-5"
     assert latest_haiku(client) == "claude-haiku-6-5"
+
+
+def test_low_effort_need_skips_a_haiku_without_low_effort() -> None:
+    client = _client(
+        _model("claude-haiku-5-5", "haiku", 2026),
+        _model("claude-haiku-6-5", "haiku", 2027, low_effort=False),
+    )
+
+    assert latest_haiku(client, frozenset({Capability.LOW_EFFORT})) == "claude-haiku-5-5"
 
 
 def test_fails_when_no_active_haiku_exists() -> None:

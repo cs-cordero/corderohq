@@ -22,6 +22,7 @@ class Capability(Enum):
 
     IMAGE_INPUT = auto()
     PDF_INPUT = auto()
+    LOW_EFFORT = auto()
 
 
 # The model that latest_haiku() selected for each set of needs, and the time of the selection.
@@ -68,6 +69,8 @@ def _has_all(model: ModelInfo, needs: frozenset[Capability]) -> bool:
                 supported = capabilities.image_input.supported
             case Capability.PDF_INPUT:
                 supported = capabilities.pdf_input.supported
+            case Capability.LOW_EFFORT:
+                supported = capabilities.effort.low.supported
             case _:
                 assert_never(need)
         if not supported:

@@ -4,7 +4,7 @@ from typing import Any
 
 from corderohq.aws.ssm import get_ssm_param
 from corderohq.budget.csv_import.directions import TransactionKind
-from corderohq.claude_models import latest_haiku
+from corderohq.claude_models import Capability, latest_haiku
 from corderohq.util import get_env_var
 
 LOGGER = logging.getLogger(__name__)
@@ -63,6 +63,9 @@ Respond ONLY with the JSON array, no other text."""
 
 _CATEGORIZATION_BATCH_SIZE = 50
 
+# Each call of the CSV import asks for low effort, so the model must support it.
+_CSV_NEEDS = frozenset({Capability.LOW_EFFORT})
+
 
 def _get_api_key() -> str:
     param_name = get_env_var("SSM_API_KEY_PARAM")
@@ -82,10 +85,12 @@ def _call_llm(api_key: str, system: str, user_text: str) -> str:
 
     prompt = TextBlockParam(type="text", text=user_text)
 
-    # The token limit also holds the thinking of the model, so it is much larger than the answer.
+    # The token limit also holds the thinking of the model, so it is much larger than the answer. The tasks are
+    # simple, and the API Gateway stops waiting after 30 seconds, so the model uses low effort and thinks little.
     response = client.messages.create(
-        model=latest_haiku(client),
+        model=latest_haiku(client, _CSV_NEEDS),
         max_tokens=16000,
+        output_config={"effort": "low"},
         system=system,
         messages=[{"role": "user", "content": [prompt]}],
     )

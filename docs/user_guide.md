@@ -41,8 +41,11 @@ A deploy does these steps:
 1. For `prod` and `all`, it checks for the branch `main`, a clean working tree, and
    `main == origin/main`. Then it asks you to type `prod`.
 2. It runs `./check.sh --no-fix`. A failure stops the deploy.
-3. It removes `infra/cdk.out` and the old builds. Then it builds the web apps and runs `cdk synth`.
-4. It deploys each stack of the target with `cdk deploy --exclusively`.
+3. It removes the synthesized templates and the old builds. Then it builds the web apps and runs
+   `cdk synth`. It keeps the asset folders in `infra/cdk.out`, so Docker builds a Lambda bundle
+   again only when its source changed. After the synth, it removes each asset that no stack uses.
+4. It deploys each stack of the target with `cdk deploy --exclusively`, at most 4 stacks at one
+   time. A stack still waits for the stacks that it depends on.
 5. It shows the status.
 
 `--force` skips step 2 for `dev`. For `prod` and `all`, you must give `--force` and

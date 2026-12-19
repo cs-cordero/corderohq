@@ -16,6 +16,9 @@ _INFRA = _ROOT / "infra"
 _WEB = _ROOT / "web"
 _LAMBDA_SOURCE = _ROOT / "lambda" / "src"
 _CDK_OUT = _INFRA / "cdk.out"
+_ASSET_PREFIX = "asset."
+_ZIP_CACHE = _CDK_OUT / ".cache"
+_CONCURRENCY = "4"
 _REGION = "us-east-1"
 _PROD_BRANCH = "main"
 _REMOTE = "origin"
@@ -39,8 +42,9 @@ Commands:
 A deploy does these steps:
   1. prod and all only: check for branch main, a clean tree, and main == origin/main.
   2. Run ./check.sh --no-fix. A failure stops the deploy.
-  3. Remove cdk.out and the old builds, build the web apps, and run cdk synth.
-  4. Deploy each stack of the target with `cdk deploy --exclusively`.
+  3. Remove the templates and the old builds, build the web apps, and run cdk synth.
+     Lambda bundles stay cached, so Docker runs only for a changed Lambda source.
+  4. Deploy each stack of the target with `cdk deploy --exclusively`, 4 at a time.
   5. Show the status.
 
 Options:
@@ -448,10 +452,13 @@ def deploy(options: Options) -> None:
     _step("Synthesize the CDK app")
     if not _stream(["npx", "cdk", "synth", "--quiet"], _INFRA):
         raise DeployError("cdk synth failed. Nothing was deployed.")
+    _prune_unused_assets()
 
+    # The CDK deploys at most _CONCURRENCY stacks at one time, and it still deploys each stack after its dependencies.
     for batch in deploy_batches(options.command, _synthesized_stacks()):
         _step(f"Deploy {', '.join(batch)}")
-        if not _stream(["npx", "cdk", "deploy", "--app", "cdk.out", "--exclusively", *batch], _INFRA):
+        command = ["npx", "cdk", "deploy", "--app", "cdk.out", "--exclusively", "--concurrency", _CONCURRENCY, *batch]
+        if not _stream(command, _INFRA):
             raise DeployError("cdk deploy failed. Run ./deploy.sh status to see what each stage runs now.")
 
     print()
@@ -514,10 +521,18 @@ def _confirm_prod() -> None:
 
 
 def _clean() -> None:
-    _step("Remove cdk.out and the old builds")
+    """Remove the synthesized templates and the old builds, but keep the assets and their zips in cdk.out.
+
+    The CDK names each asset folder, and the zip of it in cdk.out/.cache, with a hash of its source files and its
+    bundle command. A kept asset is thus safe to use again, and cdk synth runs the Docker bundle of a Lambda only
+    when its source changed.
+    """
+
+    _step("Remove the synthesized templates and the old builds")
     packages = [path for path in _WEB.iterdir() if (path / "package.json").is_file() and path.name != "node_modules"]
+    cdk_out = list(_CDK_OUT.iterdir()) if _CDK_OUT.is_dir() else []
     targets = [
-        _CDK_OUT,
+        *(entry for entry in cdk_out if not entry.name.startswith(_ASSET_PREFIX) and entry != _ZIP_CACHE),
         _INFRA / "dist",
         *(package / "dist" for package in packages),
         *(build_info for package in packages for build_info in package.glob("*.tsbuildinfo")),
@@ -528,6 +543,31 @@ def _clean() -> None:
             shutil.rmtree(target)
         elif target.exists():
             target.unlink()
+
+
+def _prune_unused_assets() -> None:
+    """Remove each asset in cdk.out, and its zip, that no asset manifest of this synth uses.
+
+    Without this step, the cache keeps the bundles of each old Lambda source.
+    """
+
+    used: set[str] = set()
+    for manifest_path in _CDK_OUT.glob("*.assets.json"):
+        manifest = json.loads(manifest_path.read_text())
+        for asset in [*manifest.get("files", {}).values(), *manifest.get("dockerImages", {}).values()]:
+            source = asset.get("source", {})
+            used.update(str(source[key]) for key in ("path", "directory") if key in source)
+    used_hashes = {name.removeprefix(_ASSET_PREFIX).removesuffix(".zip") for name in used}
+    for entry in _CDK_OUT.iterdir():
+        if entry.name.startswith(_ASSET_PREFIX) and entry.name not in used:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+    if _ZIP_CACHE.is_dir():
+        for zip_file in _ZIP_CACHE.glob("*.zip"):
+            if zip_file.stem not in used_hashes:
+                zip_file.unlink()
 
 
 def _synthesized_stacks() -> list[str]:

@@ -21,7 +21,10 @@ from corderohq.hsa.processor import ProcessingResult, analyze_for_review, proces
 from corderohq.util import get_env_var
 
 LOGGER = logging.getLogger(__name__)
-LOGGER.setLevel(logging.INFO)
+
+# The Lambda runtime shows only WARNING and higher by default. INFO on the package logger shows the INFO lines of
+# every corderohq module, such as the model selection and the Claude call.
+logging.getLogger("corderohq").setLevel(logging.INFO)
 
 BUCKET_NAME = get_env_var("BUCKET_NAME")
 SSM_API_KEY_PARAM = get_env_var("SSM_API_KEY_PARAM")
