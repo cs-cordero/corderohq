@@ -11,6 +11,7 @@ from corderohq.aws.s3 import (
     _key_exists,
     _sanitize,
     delete_object,
+    email_source_key,
     fetch_ledger_snapshot,
     fetch_raw_email,
     generate_presigned_upload,
@@ -18,6 +19,7 @@ from corderohq.aws.s3 import (
     list_receipt_keys,
     promote_pending,
     receipt_key_from_uri,
+    store_email_source,
     store_ledger_if_unchanged,
     store_receipt,
     tag_raw_email,
@@ -226,3 +228,24 @@ def test_promote_pending_copies_to_a_receipt_key(mock_s3: MagicMock, _mock_exist
     kwargs = mock_s3.copy_object.call_args.kwargs
     assert kwargs["CopySource"] == {"Bucket": "bucket", "Key": f"pending/{'a' * 32}.pdf"}
     mock_s3.delete_objects.assert_not_called()
+
+
+def test_email_source_key_has_the_name_of_the_receipt() -> None:
+    assert email_source_key("receipts/2026/2026-01-02_Acme_Medical.pdf") == (
+        "email-sources/2026/2026-01-02_Acme_Medical.eml"
+    )
+
+
+@patch("corderohq.aws.s3._S3_CLIENT")
+def test_store_email_source_puts_the_raw_email(mock_s3: MagicMock) -> None:
+    store_email_source("bucket", "s3://bucket/receipts/2026/a.pdf", b"raw")
+    mock_s3.put_object.assert_called_once_with(
+        Bucket="bucket", Key="email-sources/2026/a.eml", Body=b"raw", ContentType="message/rfc822"
+    )
+
+
+@patch("corderohq.aws.s3._S3_CLIENT")
+def test_store_email_source_refuses_another_bucket(mock_s3: MagicMock) -> None:
+    with pytest.raises(ValueError):
+        store_email_source("bucket", "s3://other/receipts/2026/a.pdf", b"raw")
+    mock_s3.put_object.assert_not_called()

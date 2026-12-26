@@ -5,16 +5,19 @@ import logging
 from email.utils import parseaddr
 from typing import Any
 
+from corderohq.aws.email_renderer import render_html_to_pdf
 from corderohq.aws.s3 import fetch_raw_email, fetch_upload, is_raw_upload_key, tag_raw_email
-from corderohq.aws.ses import parse_ses_email
+from corderohq.aws.ses import ParsedEmail, parse_ses_email
 from corderohq.aws.sns import (
     notify_detailed_failure,
     notify_failure,
     notify_limit,
+    notify_no_receipt,
     notify_rejection,
     notify_success,
 )
 from corderohq.aws.ssm import get_ssm_param
+from corderohq.hsa.email_html import build_email_document
 from corderohq.hsa.fields import parse_patients
 from corderohq.hsa.limits import RECEIPT_CONTENT_TYPES, ReceiptLimitError
 from corderohq.hsa.processor import ProcessingResult, analyze_for_review, process_attachment, store_only
@@ -30,8 +33,12 @@ BUCKET_NAME = get_env_var("BUCKET_NAME")
 SSM_API_KEY_PARAM = get_env_var("SSM_API_KEY_PARAM")
 SSM_ALLOWED_SENDERS_PARAM = get_env_var("SSM_ALLOWED_SENDERS_PARAM")
 SSM_PATIENTS_PARAM = get_env_var("SSM_PATIENTS_PARAM")
+RENDERER_FUNCTION_NAME = get_env_var("RENDERER_FUNCTION_NAME")
 
 FORCE_STORE_PREFIX = "FORCE_STORE"
+
+# The name of an email body in the notifications, where an attachment has its file name.
+_EMAIL_BODY_NAME = "the email body"
 
 
 def process_receipt(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -77,10 +84,6 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
         LOGGER.warning("Unauthorized sender: %s", sender_email)
         return {"statusCode": 403, "body": "Unauthorized sender"}
 
-    if not parsed.attachments:
-        LOGGER.warning("No attachments found in email from %s", sender_email)
-        return {"statusCode": 400, "body": "No attachments"}
-
     # Read the flag from `top_body`, and not from `body`. A reply quotes the rejection
     # notification, and that notification names FORCE_STORE in its instructions.
     force_store = FORCE_STORE_PREFIX in parsed.top_body.upper()
@@ -92,6 +95,11 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
     )
     api_key = get_ssm_param(SSM_API_KEY_PARAM)
     patients = _patients()
+
+    if not parsed.has_true_attachment:
+        response = _handle_email_body(parsed, raw_email, message_id, force_store, api_key, patients)
+        tag_raw_email(BUCKET_NAME, raw_email_key)
+        return response
 
     failed_attachments: list[str] = []
     for i, attachment in enumerate(parsed.attachments):
@@ -114,15 +122,8 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
                 patients=patients,
             )
             _send_notifications(result)
-        except ReceiptLimitError as exc:
-            # The sender can correct this one, so it goes to the household topic only.
-            LOGGER.warning("Attachment %s breaks a limit: %s", attachment.filename, exc)
-            notify_limit(str(exc))
-            failed_attachments.append(attachment.filename)
         except Exception as exc:
-            LOGGER.exception("Failed to process attachment %s", attachment.filename)
-            notify_failure(f"Failed to process attachment: {attachment.filename}")
-            notify_detailed_failure(f"Failed to process attachment: {attachment.filename}", exc)
+            _report_failure(attachment.filename, exc)
             failed_attachments.append(attachment.filename)
 
     tag_raw_email(BUCKET_NAME, raw_email_key)
@@ -134,6 +135,57 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
         return {"statusCode": 207, "body": body}
 
     return {"statusCode": 200, "body": "Processed"}
+
+
+def _handle_email_body(
+    parsed: ParsedEmail,
+    raw_email: bytes,
+    message_id: str,
+    force_store: bool,
+    api_key: str,
+    patients: tuple[str, ...],
+) -> dict[str, Any]:
+    """Make a PDF from the body of an email that has no attachment, and read it as a receipt."""
+
+    LOGGER.info("The email has no attachment, so its body becomes the receipt")
+
+    try:
+        document = build_email_document(parsed)
+        if document is None:
+            LOGGER.warning("The email body is empty")
+            notify_no_receipt("The email has no attachment, and its body is empty.")
+            return {"statusCode": 400, "body": "No attachments, and an empty body"}
+
+        result = process_attachment(
+            data=render_html_to_pdf(RENDERER_FUNCTION_NAME, BUCKET_NAME, message_id, document),
+            content_type="application/pdf",
+            filename=_EMAIL_BODY_NAME,
+            force_store=force_store,
+            api_key=api_key,
+            bucket=BUCKET_NAME,
+            patients=patients,
+            email_source=raw_email,
+        )
+        if not result.entries and not result.rejections:
+            notify_no_receipt("The email has no attachment, and its body shows no expense.")
+        _send_notifications(result)
+    except Exception as exc:
+        _report_failure(_EMAIL_BODY_NAME, exc)
+        return {"statusCode": 500, "body": f"Failed: {_EMAIL_BODY_NAME}"}
+
+    return {"statusCode": 200, "body": "Processed"}
+
+
+def _report_failure(filename: str, exc: Exception) -> None:
+    """Notify the household of a receipt that failed, and the developer too if the sender cannot correct it."""
+
+    if isinstance(exc, ReceiptLimitError):
+        LOGGER.warning("%s breaks a limit: %s", filename, exc)
+        notify_limit(str(exc))
+        return
+    LOGGER.error("Failed to process %s", filename, exc_info=exc)
+    notify_failure(f"Failed to process attachment: {filename}")
+    notify_detailed_failure(f"Failed to process attachment: {filename}", exc)
 
 
 def _handle_web_analyze(event: dict[str, Any]) -> dict[str, Any]:
