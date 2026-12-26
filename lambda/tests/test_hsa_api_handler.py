@@ -215,7 +215,23 @@ class TestReceipts:
     @patch("corderohq.hsa_api_handler.delete_object")
     @patch("corderohq.hsa_api_handler.fetch_ledger_snapshot")
     @patch("corderohq.hsa_api_handler.object_size", return_value=10)
-    def test_delete_removes_an_orphan(
+    def test_delete_removes_an_orphan_and_its_raw_email(
+        self, mock_size: MagicMock, mock_fetch: MagicMock, mock_delete: MagicMock
+    ) -> None:
+        mock_fetch.return_value = _snapshot(_row(1))
+
+        status, _ = _call(_event("DELETE", "/api/receipt", query={"key": "receipts/2026/orphan.pdf"}))
+
+        assert status == 200
+        assert [call.args for call in mock_delete.call_args_list] == [
+            ("bucket", "email-sources/2026/orphan.eml"),
+            ("bucket", "receipts/2026/orphan.pdf"),
+        ]
+
+    @patch("corderohq.hsa_api_handler.delete_object")
+    @patch("corderohq.hsa_api_handler.fetch_ledger_snapshot")
+    @patch("corderohq.hsa_api_handler.object_size", side_effect=[10, None])
+    def test_delete_removes_an_orphan_with_no_raw_email(
         self, mock_size: MagicMock, mock_fetch: MagicMock, mock_delete: MagicMock
     ) -> None:
         mock_fetch.return_value = _snapshot(_row(1))

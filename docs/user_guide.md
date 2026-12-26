@@ -221,6 +221,12 @@ Send an image or a PDF as an attachment to `receipts@hsa.corderohq.com`, or to
 The app reads the receipt, adds the rows to the ledger, and sends an SNS notification with the
 result.
 
+If the receipt is the email itself, forward that email with no attachment. The app makes a PDF from
+the body, and writes "Made from the email body" in the Notes column. Look at these PDFs from time to
+time. The app also keeps the raw email in S3, under `email-sources/`.
+
+If the email has an attachment, the app reads the attachment and ignores the body.
+
 To store a receipt that Claude rejects, send the email again with `FORCE_STORE` in the body.
 
 Write `FORCE_STORE` in your own text, at the top. The app reads the new text only, and it ignores
@@ -390,6 +396,19 @@ Note: the Lambda keeps each SSM value in its memory. After you change a paramete
 reads the new value at its next cold start. To force a cold start, change any environment variable
 on the Lambda. You can add a variable that does nothing, and then remove it.
 
+### Update Chromium
+
+The render Lambda carries Chromium, and Chromium gets frequent security fixes. Each Playwright
+version brings one Chromium version. To update it, change the version in
+`lambda/renderer/requirements.txt` to the newest one, and then deploy.
+
+Each new image stays in ECR and costs a few cents each month. To delete the images that no stack
+uses, run this from `infra/`. The command asks before it deletes:
+
+```bash
+npx cdk gc --unstable=gc --type=ecr
+```
+
 ### S3 tasks
 
 ```bash
@@ -399,6 +418,9 @@ aws s3 cp s3://BUCKET/ledger/hsa-receipts.csv ./hsa-receipts.csv
 
 # List the receipts in the archive
 aws s3 ls s3://BUCKET/receipts/ --recursive
+
+# Get the raw email of a receipt from an email body
+aws s3 cp s3://BUCKET/email-sources/YEAR/NAME.eml ./receipt.eml
 ```
 
 ## Costs
