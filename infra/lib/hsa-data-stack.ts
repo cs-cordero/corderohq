@@ -20,10 +20,12 @@ interface HsaDataStackProps extends cdk.StackProps {
  * - `raw-emails/`: the emails from SES
  * - `raw-uploads/`: the files from the presigned POST of the web upload
  * - `pending/`: the analyzed receipts that wait for the review step
+ * - `render/`: the HTML and the PDF of an email body, between the receipt Lambda and the render Lambda
+ * - `email-sources/`: the raw email of each receipt that the app made from an email body
  *
  * AWS resources:
  * - S3 bucket: corderohq-hsa-receipts-{stage}-{account}-{region} (versioned; lifecycle rules for
- *   raw-emails/, raw-uploads/, and pending/; CORS for the presigned upload from the site; RETAIN in
+ *   raw-emails/, raw-uploads/, pending/, and render/; CORS for the presigned upload from the site; RETAIN in
  *   prod, DESTROY with auto-delete in dev)
  * - Custom resource and Lambda function (dev stage only): the auto-delete of the objects
  * - SSM parameter: /corderohq/deploy-marker/{stack name} (the git state of the last deploy; see
@@ -64,8 +66,8 @@ export class HsaDataStack extends cdk.Stack {
                     maxAge: 3600,
                 },
             ],
-            // Only the temporary prefixes expire. The ledger and receipts/ never expire, and their
-            // old versions stay.
+            // Only the temporary prefixes expire. The ledger, receipts/, and email-sources/ never expire,
+            // and their old versions stay.
             lifecycleRules: [
                 {
                     prefix: "raw-emails/",
@@ -84,6 +86,11 @@ export class HsaDataStack extends cdk.Stack {
                 },
                 {
                     prefix: "pending/",
+                    expiration: cdk.Duration.days(1),
+                    noncurrentVersionExpiration: cdk.Duration.days(1),
+                },
+                {
+                    prefix: "render/",
                     expiration: cdk.Duration.days(1),
                     noncurrentVersionExpiration: cdk.Duration.days(1),
                 },
