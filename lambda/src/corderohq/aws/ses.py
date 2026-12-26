@@ -4,7 +4,10 @@ import email
 import email.policy
 import html
 import re
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
+from email.message import Message
+from urllib.parse import unquote
 
 from corderohq.hsa.limits import RECEIPT_CONTENT_TYPES
 
@@ -48,6 +51,10 @@ _FROM_PATTERN = re.compile(r"^\s*from:\s*\S", re.IGNORECASE)
 _FOLLOWING_HEADER_PATTERN = re.compile(r"^\s*(?:sent|date|to|subject):\s*\S", re.IGNORECASE)
 
 
+# The Content-ID of each inline image that an HTML body shows, such as `<img src="cid:logo@example">`.
+_CID_PATTERN = re.compile(r"""\bcid:([^"'\s)>]+)""", re.IGNORECASE)
+
+
 @dataclass
 class ParsedEmail:
     sender: str
@@ -61,6 +68,14 @@ class ParsedEmail:
     notification, and that notification names the flag in its instructions.
     """
     attachments: list["Attachment"]
+    body_parts: list["BodyPart"] = field(default_factory=list)
+    """The parts that a mail client shows, in order, with their markup. The quoted chain is included."""
+
+    @property
+    def has_true_attachment(self) -> bool:
+        """True if the email has an attachment that the HTML body does not show inline."""
+
+        return any(not attachment.inline for attachment in self.attachments)
 
 
 @dataclass
@@ -68,6 +83,15 @@ class Attachment:
     filename: str
     content_type: str
     data: bytes
+    content_id: str = ""
+    inline: bool = False
+    """True for an image that the HTML body shows, such as a logo."""
+
+
+@dataclass
+class BodyPart:
+    text: str
+    is_html: bool
 
 
 def parse_ses_email(raw_email: bytes) -> ParsedEmail:
@@ -102,15 +126,54 @@ def parse_ses_email(raw_email: bytes) -> ParsedEmail:
             payload = part.get_payload(decode=True)
             if isinstance(payload, bytes):
                 filename = part.get_filename() or f"attachment.{content_type.split('/')[-1]}"
-                attachments.append(Attachment(filename=filename, content_type=content_type, data=payload))
+                content_id = str(part.get("Content-ID", "")).strip().strip("<>")
+                attachments.append(
+                    Attachment(filename=filename, content_type=content_type, data=payload, content_id=content_id)
+                )
+
+    shown_parts = list(_shown_parts(msg))
+    shown_ids = {
+        unquote(content_id) for part in shown_parts if part.is_html for content_id in _CID_PATTERN.findall(part.text)
+    }
 
     return ParsedEmail(
         sender=sender,
         subject=subject,
         body="\n".join(body_parts),
         top_body=_strip_quoted_lines("\n".join(top_body_parts)),
-        attachments=attachments,
+        attachments=[replace(a, inline=a.content_id in shown_ids) for a in attachments],
+        body_parts=shown_parts,
     )
+
+
+def _shown_parts(part: Message) -> Iterator[BodyPart]:
+    """Yield the text parts that a mail client shows.
+
+    A `multipart/alternative` part holds the same text in more than one form, so only its best form counts: the
+    HTML form if there is one, or else the plain form.
+    """
+
+    if part.is_multipart():
+        payload = part.get_payload()
+        children = [child for child in payload if isinstance(child, Message)] if isinstance(payload, list) else []
+        if part.get_content_type() == "multipart/alternative":
+            forms = [form for child in children if (form := list(_shown_parts(child)))]
+            html_forms = [form for form in forms if any(body_part.is_html for body_part in form)]
+            best = html_forms or forms
+            if best:
+                yield from best[-1]
+            return
+        for child in children:
+            yield from _shown_parts(child)
+        return
+
+    content_type = part.get_content_type()
+    if content_type not in _TEXT_CONTENT_TYPES or "attachment" in str(part.get("Content-Disposition", "")):
+        return
+    payload = part.get_payload(decode=True)
+    if isinstance(payload, bytes):
+        text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+        yield BodyPart(text=text, is_html=content_type == "text/html")
 
 
 def _strip_html(markup: str) -> str:

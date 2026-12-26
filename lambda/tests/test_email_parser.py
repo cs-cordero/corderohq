@@ -293,3 +293,42 @@ def test_html_block_tags_become_separate_lines() -> None:
     """The quote search reads the body line by line, and an HTML body can be one long line."""
     parsed = parse_ses_email(_html_email("<div>Hello</div><div>FORCE_STORE</div>"))
     assert parsed.top_body.splitlines()[:2] == ["Hello", "FORCE_STORE"]
+
+
+def _email_with_image(markup: str, content_id: str) -> bytes:
+    from email.message import EmailMessage
+
+    msg = EmailMessage()
+    msg.set_content(markup, subtype="html")
+    msg.add_related(b"png-data", "image", "png", cid=f"<{content_id}>", filename="logo.png")
+    return msg.as_bytes()
+
+
+def test_an_image_that_the_body_shows_is_inline() -> None:
+    parsed = parse_ses_email(_email_with_image('<img src="cid:logo@x">', "logo@x"))
+    assert parsed.attachments[0].inline
+    assert not parsed.has_true_attachment
+
+
+def test_an_image_that_the_body_does_not_show_is_a_true_attachment() -> None:
+    parsed = parse_ses_email(_email_with_image("<p>See the photo</p>", "photo@x"))
+    assert not parsed.attachments[0].inline
+    assert parsed.has_true_attachment
+
+
+def test_body_parts_reads_an_email_that_is_attached_to_an_email() -> None:
+    from email.message import EmailMessage
+
+    receipt = EmailMessage()
+    receipt.set_content("plain")
+    receipt.add_alternative("<p>You paid $5</p>", subtype="html")
+    msg = EmailMessage()
+    msg.set_content("See below")
+    msg.add_attachment(receipt)
+
+    parsed = parse_ses_email(msg.as_bytes())
+
+    assert [(part.text.strip(), part.is_html) for part in parsed.body_parts] == [
+        ("See below", False),
+        ("<p>You paid $5</p>", True),
+    ]
