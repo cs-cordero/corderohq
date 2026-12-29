@@ -240,6 +240,20 @@ class TestSesPath:
         assert result["body"] == "Email authentication failed"
 
     @patch.dict(os.environ, ENV_VARS)
+    @patch("corderohq.receipt_handler.fetch_raw_email")
+    @pytest.mark.parametrize("dmarc", ["FAIL", "GRAY", "PROCESSING_FAILED"])
+    def test_a_forged_from_address_returns_403(self, mock_fetch: MagicMock, dmarc: str) -> None:
+        """SPF and DKIM pass for the domain of the attacker, and only DMARC compares it with the From address."""
+
+        from corderohq.receipt_handler import _handle
+
+        result = _handle(_make_ses_event(dmarc=dmarc))
+
+        assert result["statusCode"] == 403
+        assert result["body"] == "Email authentication failed"
+        mock_fetch.assert_not_called()
+
+    @patch.dict(os.environ, ENV_VARS)
     @patch("corderohq.receipt_handler.notify_detailed_failure")
     @patch("corderohq.receipt_handler._handle", side_effect=RuntimeError("boom"))
     def test_process_receipt_catches_exceptions(self, mock_handle: MagicMock, mock_notify_detailed: MagicMock) -> None:

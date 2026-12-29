@@ -114,7 +114,7 @@ DnsStack (corderohq.com)
 Email --> SES (corderohq-inbound) --> S3 (raw-emails/) + receipt Lambda
                                             |
                                       The Lambda then:
-                                        1. Checks the email authentication (SPF and DKIM)
+                                        1. Checks the email authentication (SPF, DKIM, and DMARC)
                                         2. Compares the sender against the allowed senders
                                         3. Sends each attachment to Claude
                                         4. Converts each eligible receipt to PDF/A
@@ -258,7 +258,7 @@ The server checks every rule that the page checks, and returns `400` when a rule
 
 `process_receipt` accepts two kinds of event:
 
-- **SES events**, from email. It checks the SPF and DKIM verdicts, gets the raw email from S3,
+- **SES events**, from email. It checks the SPF, DKIM, and DMARC verdicts, gets the raw email from S3,
   compares the sender against the allowed senders, and reads each attachment. If there is no
   attachment, it reads the body.
 - **`web-analyze` events**, from the API. It reads the uploaded file, and returns the entries for
@@ -442,7 +442,8 @@ that date, delete it by hand.
   pattern matches keeps its quote in `top_body`. The log line in `receipt_handler.py` prints
   the length of `top_body` next to the length of `body`, and a pair of equal lengths on a reply
   shows that no pattern matched.
-- **SPF and DKIM checks** — They stop an attacker who makes a false email address.
+- **SPF, DKIM, and DMARC checks** — They stop an attacker who makes a false email address. DMARC proves
+  that the domain in the From address sent the email. A sender domain must publish a DMARC record.
 - **S3 versions** — They protect the ledger if someone writes over it by mistake.
 - **Ghostscript inside the Lambda** — It is part of the deployment, and not a Lambda layer. One
   fewer thing to manage.

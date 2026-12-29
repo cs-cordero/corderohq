@@ -68,8 +68,11 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
 
     spf = receipt.get("spfVerdict", {}).get("status", "GRAY")
     dkim = receipt.get("dkimVerdict", {}).get("status", "GRAY")
-    if spf != "PASS" or dkim != "PASS":
-        LOGGER.warning("Email authentication failed: SPF=%s, DKIM=%s", spf, dkim)
+    # SPF and DKIM can pass for any domain. Only DMARC proves that the domain in the From address sent the email, and
+    # the check of the allowed senders reads the From address.
+    dmarc = receipt.get("dmarcVerdict", {}).get("status", "GRAY")
+    if spf != "PASS" or dkim != "PASS" or dmarc != "PASS":
+        LOGGER.warning("Email authentication failed: SPF=%s, DKIM=%s, DMARC=%s", spf, dkim, dmarc)
         return {"statusCode": 403, "body": "Email authentication failed"}
 
     raw_email = fetch_raw_email(BUCKET_NAME, raw_email_key)
