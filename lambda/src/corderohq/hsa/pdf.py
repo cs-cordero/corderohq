@@ -93,7 +93,8 @@ def get_page_count(pdf_data: bytes) -> int:
                 _GS_BINARY,
                 "-q",
                 "-dNODISPLAY",
-                "-dNOSAFER",
+                # A harmful PDF can then read no file except the ones in this folder.
+                "-dSAFER",
                 f"--permit-file-read={tmp_dir}/",
                 "-c",
                 f"({input_pdf}) (r) file runpdfbegin pdfpagecount = quit",

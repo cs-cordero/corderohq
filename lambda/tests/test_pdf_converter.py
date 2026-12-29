@@ -121,3 +121,12 @@ def test_each_ghostscript_step_has_a_time_limit() -> None:
         with pytest.raises(subprocess.TimeoutExpired):
             get_page_count(b"pdf")
     assert [call[1]["timeout"] for call in mock_run.call_args_list] == [60, 60]
+
+
+def test_the_page_count_lets_ghostscript_read_only_its_own_folder() -> None:
+    result = MagicMock(returncode=0, stdout=b"3\n")
+    with patch("corderohq.hsa.pdf.subprocess.run", return_value=result) as mock_run:
+        assert get_page_count(b"pdf") == 3
+    args = mock_run.call_args[0][0]
+    assert "-dSAFER" in args
+    assert "-dNOSAFER" not in args
