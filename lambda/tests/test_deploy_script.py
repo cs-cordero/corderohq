@@ -76,6 +76,13 @@ def test_parse_args_reads_the_command_and_flags() -> None:
     assert options == deploy.Options(command=deploy.Command.PROD, force=True, seriously_force_on_prod=True)
 
 
+def test_parse_args_reads_the_concurrency() -> None:
+    assert deploy.parse_args(["dev"]).concurrency == 4
+
+    options = deploy.parse_args(["dev", "--concurrency", "1", "--force"])
+    assert (options.concurrency, options.force) == (1, True)
+
+
 @pytest.mark.parametrize(
     "argv",
     [
@@ -84,6 +91,11 @@ def test_parse_args_reads_the_command_and_flags() -> None:
         ["status", "--force"],
         ["dev", "--force", "--seriously-force-on-prod"],
         ["prod", "--seriously-force-on-prod"],
+        ["status", "--concurrency", "4"],
+        ["dev", "--concurrency"],
+        ["dev", "--concurrency", "0"],
+        ["dev", "--concurrency", "two"],
+        ["dev", "--concurrency", "--force"],
     ],
 )
 def test_parse_args_refuses_bad_command_lines(argv: list[str]) -> None:

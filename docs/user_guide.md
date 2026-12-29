@@ -45,8 +45,12 @@ A deploy does these steps:
    `cdk synth`. It keeps the asset folders in `infra/cdk.out`, so Docker builds a Lambda bundle
    again only when its source changed. After the synth, it removes each asset that no stack uses.
 4. It deploys each stack of the target with `cdk deploy --exclusively`, at most 4 stacks at one
-   time. A stack still waits for the stacks that it depends on.
+   time by default. A stack still waits for the stacks that it depends on.
 5. It shows the status.
+
+`--concurrency 1` deploys one stack at a time. Use it when a deploy stops with "security-sensitive
+updates, but concurrency is greater than 1". The CDK then shows each security change, such as a new
+IAM permission, and asks you to approve it.
 
 `--force` skips step 2 for `dev`. For `prod` and `all`, you must give `--force` and
 `--seriously-force-on-prod` together. Then the script skips steps 1 and 2.
