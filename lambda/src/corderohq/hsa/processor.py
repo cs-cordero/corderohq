@@ -9,9 +9,10 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 
-from corderohq.aws.s3 import store_pending, store_receipt
+from corderohq.aws.s3 import store_email_source, store_pending, store_receipt
 from corderohq.claude_client import EligibilityResult, check_hsa_eligibility
 from corderohq.hsa.fields import UNKNOWN_PATIENT, Category
+from corderohq.hsa.images import check_image_pixels
 from corderohq.hsa.ledger import LedgerEntry
 from corderohq.hsa.ledger_store import append_ledger_entries
 from corderohq.hsa.limits import EARLIEST_ELIGIBLE_DATE, MAX_PDF_PAGES, ReceiptLimitError, check_receipt_size
@@ -21,6 +22,9 @@ from corderohq.util import parse_date, today
 LOGGER = logging.getLogger(__name__)
 
 MAX_TRANSACTIONS_PER_RECEIPT = 3
+
+# The ledger note of a receipt that the app made from an email body. It marks the rows to check by eye.
+_EMAIL_BODY_NOTE = "Made from the email body"
 
 
 @dataclass
@@ -68,11 +72,14 @@ def process_attachment(
     api_key: str,
     bucket: str,
     patients: tuple[str, ...],
+    email_source: bytes | None = None,
 ) -> ProcessingResult:
     """Read a receipt from an email, convert it to PDF/A, store it in S3, and add it to the ledger.
 
-    Does NOT send notifications — the caller decides how to notify.
+    `email_source` is the raw email, for a PDF that the app made from an email body. It goes next to the receipt,
+    and each ledger row gets a note. This function sends no notifications.
     """
+
     analysis = _analyze(data, content_type, filename, force_store, api_key, patients)
     if not analysis.eligible:
         return ProcessingResult(entries=[], rejections=analysis.rejections, receipt_s3_uri=None)
@@ -81,7 +88,12 @@ def process_attachment(
     first = analysis.eligible[0]
     receipt_uri = store_receipt(bucket, pdf_data, _receipt_date(first).isoformat(), _provider(first), _slug(first))
 
-    entries = [_to_entry(result, patients, receipt_uri) for result in analysis.eligible]
+    notes = ""
+    if email_source is not None:
+        store_email_source(bucket, receipt_uri, email_source)
+        notes = _EMAIL_BODY_NOTE
+
+    entries = [_to_entry(result, patients, receipt_uri, notes) for result in analysis.eligible]
     append_ledger_entries(bucket, entries)
     for entry in entries:
         LOGGER.info("Archived receipt: %s at %s", entry.description, receipt_uri)
@@ -119,12 +131,20 @@ def analyze_for_review(
 
 def store_only(data: bytes, content_type: str, filename: str, bucket: str) -> str:
     """Convert to PDF/A and store in S3 with no Claude analysis and no ledger row. Return the S3 URI."""
-    check_receipt_size(filename, len(data))
+    _check_file(data, content_type, filename)
     pdf_data = convert_to_pdfa(data, content_type)
     name_stem = filename.rsplit(".", 1)[0] if "." in filename else filename
     receipt_uri = store_receipt(bucket, pdf_data, today().isoformat(), "Manual", name_stem)
     LOGGER.info("Store-only: archived %s at %s", filename, receipt_uri)
     return receipt_uri
+
+
+def _check_file(data: bytes, content_type: str, filename: str) -> None:
+    """Raise `ReceiptLimitError` if a file is too large, or if an image has too many pixels."""
+
+    check_receipt_size(filename, len(data))
+    if content_type.startswith("image/"):
+        check_image_pixels(filename, data)
 
 
 def _analyze(
@@ -136,7 +156,7 @@ def _analyze(
     patients: tuple[str, ...],
 ) -> _Analysis:
     """Check the limits, send the receipt to Claude, and split the results into eligible and rejected."""
-    check_receipt_size(filename, len(data))
+    _check_file(data, content_type, filename)
 
     if content_type == "application/pdf":
         page_count = get_page_count(data)
@@ -194,7 +214,7 @@ def _slug(result: EligibilityResult) -> str:
     return result.short_description
 
 
-def _to_entry(result: EligibilityResult, patients: tuple[str, ...], receipt_uri: str) -> LedgerEntry:
+def _to_entry(result: EligibilityResult, patients: tuple[str, ...], receipt_uri: str, notes: str = "") -> LedgerEntry:
     service_date = parse_date(result.service_date)
     payment_date = parse_date(result.payment_date)
     if service_date is None and payment_date is None:
@@ -209,4 +229,5 @@ def _to_entry(result: EligibilityResult, patients: tuple[str, ...], receipt_uri:
         description=result.description,
         amount=result.amount or 0.0,
         receipt_s3_uri=receipt_uri,
+        notes=notes,
     )

@@ -6,7 +6,9 @@ from corderohq.aws.sns import (
     ALERT_TOPIC_ARN,
     notify_detailed_failure,
     notify_failure,
+    notify_no_receipt,
     notify_rejection,
+    notify_skipped_files,
     notify_success,
 )
 from corderohq.hsa.ledger import LedgerEntry
@@ -113,3 +115,26 @@ def test_notify_detailed_failure_includes_stack_trace(mock_sns: MagicMock) -> No
     assert "Traceback" in message
     assert "ValueError" in message
     assert "test error" in message
+
+
+@patch("corderohq.aws.sns._SNS_CLIENT")
+def test_notify_success_shows_the_note(mock_sns: MagicMock, sample_ledger_entry: LedgerEntry) -> None:
+    sample_ledger_entry.notes = "Made from the email body"
+    notify_success([sample_ledger_entry])
+    assert "Note: Made from the email body" in mock_sns.publish.call_args[1]["Message"]
+
+
+@patch("corderohq.aws.sns._SNS_CLIENT")
+def test_notify_no_receipt_gives_the_reason(mock_sns: MagicMock) -> None:
+    notify_no_receipt("The body is empty.")
+    call_kwargs = mock_sns.publish.call_args[1]
+    assert call_kwargs["Subject"] == "HSA Receipt Not Accepted"
+    assert "The body is empty." in call_kwargs["Message"]
+
+
+@patch("corderohq.aws.sns._SNS_CLIENT")
+def test_notify_skipped_files_names_each_file(mock_sns: MagicMock) -> None:
+    notify_skipped_files(["photo.heic", "bill.docx"])
+    message = mock_sns.publish.call_args[1]["Message"]
+    assert "photo.heic" in message
+    assert "bill.docx" in message

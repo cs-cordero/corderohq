@@ -35,6 +35,7 @@ class LedgerEntry:
     description: str
     amount: float
     receipt_s3_uri: str
+    notes: str = ""
 
 
 def normalize_line_endings(text: str) -> str:
@@ -81,7 +82,7 @@ def add_ledger_entry(ledger_csv: str | None, entry: LedgerEntry) -> str:
             entry.receipt_s3_uri,
             "No",
             today().isoformat(),
-            "",
+            entry.notes,
             f"{dupe_pct}" if dupe_pct > 0 else "",
         ]
     )

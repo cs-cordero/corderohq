@@ -2,12 +2,14 @@
 
 import json
 import os
+from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from corderohq.aws.ses import Attachment, ParsedEmail
+from corderohq.aws.ses import Attachment, BodyPart, ParsedEmail
 from corderohq.hsa.ledger import LedgerEntry
 from corderohq.hsa.limits import ReceiptLimitError
 from corderohq.hsa.processor import ProcessingResult, RejectionDetail, ReviewResult
@@ -17,6 +19,7 @@ ENV_VARS = {
     "SSM_API_KEY_PARAM": "/test/api-key",
     "SSM_ALLOWED_SENDERS_PARAM": "/test/senders",
     "SSM_PATIENTS_PARAM": "/test/patients",
+    "RENDERER_FUNCTION_NAME": "test-renderer",
 }
 
 _SSM_VALUES = {
@@ -237,6 +240,20 @@ class TestSesPath:
         assert result["body"] == "Email authentication failed"
 
     @patch.dict(os.environ, ENV_VARS)
+    @patch("corderohq.receipt_handler.fetch_raw_email")
+    @pytest.mark.parametrize("dmarc", ["FAIL", "GRAY", "PROCESSING_FAILED"])
+    def test_a_forged_from_address_returns_403(self, mock_fetch: MagicMock, dmarc: str) -> None:
+        """SPF and DKIM pass for the domain of the attacker, and only DMARC compares it with the From address."""
+
+        from corderohq.receipt_handler import _handle
+
+        result = _handle(_make_ses_event(dmarc=dmarc))
+
+        assert result["statusCode"] == 403
+        assert result["body"] == "Email authentication failed"
+        mock_fetch.assert_not_called()
+
+    @patch.dict(os.environ, ENV_VARS)
     @patch("corderohq.receipt_handler.notify_detailed_failure")
     @patch("corderohq.receipt_handler._handle", side_effect=RuntimeError("boom"))
     def test_process_receipt_catches_exceptions(self, mock_handle: MagicMock, mock_notify_detailed: MagicMock) -> None:
@@ -270,14 +287,16 @@ class TestSesPath:
 
     @patch.dict(os.environ, ENV_VARS)
     @patch("corderohq.receipt_handler.tag_raw_email")
+    @patch("corderohq.receipt_handler.notify_no_receipt")
     @patch("corderohq.receipt_handler.parse_ses_email")
     @patch("corderohq.receipt_handler.fetch_raw_email", return_value=b"raw")
     @patch("corderohq.receipt_handler.get_ssm_param")
-    def test_no_attachments_returns_400(
+    def test_no_attachments_and_an_empty_body_returns_400(
         self,
         mock_ssm: MagicMock,
         mock_fetch: MagicMock,
         mock_parse: MagicMock,
+        mock_notify: MagicMock,
         mock_tag: MagicMock,
     ) -> None:
         mock_ssm.side_effect = _fake_ssm
@@ -287,6 +306,8 @@ class TestSesPath:
 
         result = _handle(_make_ses_event())
         assert result["statusCode"] == 400
+        mock_notify.assert_called_once()
+        mock_tag.assert_called_once()
 
     @patch.dict(os.environ, ENV_VARS)
     @patch("corderohq.receipt_handler.tag_raw_email")
@@ -348,6 +369,193 @@ class TestSesPath:
         mock_notify_detailed.assert_called_once()
         assert isinstance(mock_notify_detailed.call_args[0][1], RuntimeError)
         mock_tag.assert_called_once()
+
+
+_NOTHING_FOUND = ProcessingResult(entries=[], rejections=[], receipt_s3_uri=None)
+
+
+@dataclass
+class _BodyMocks:
+    parse: MagicMock
+    render: MagicMock
+    process: MagicMock
+    success: MagicMock
+    no_receipt: MagicMock
+    skipped: MagicMock
+    limit: MagicMock
+    failure: MagicMock
+    detailed: MagicMock
+    tag: MagicMock
+
+
+@pytest.fixture
+def body_mocks() -> Iterator[_BodyMocks]:
+    module = "corderohq.receipt_handler"
+    with (
+        patch.dict(os.environ, ENV_VARS),
+        patch(f"{module}.get_ssm_param", side_effect=_fake_ssm),
+        patch(f"{module}.fetch_raw_email", return_value=b"raw-email"),
+        patch(f"{module}.parse_ses_email") as parse,
+        patch(f"{module}.render_html_to_pdf", return_value=b"pdf") as render,
+        patch(f"{module}.process_attachment") as process,
+        patch(f"{module}.notify_success") as success,
+        patch(f"{module}.notify_no_receipt") as no_receipt,
+        patch(f"{module}.notify_skipped_files") as skipped,
+        patch(f"{module}.notify_limit") as limit,
+        patch(f"{module}.notify_failure") as failure,
+        patch(f"{module}.notify_detailed_failure") as detailed,
+        patch(f"{module}.tag_raw_email") as tag,
+    ):
+        parse.return_value = _make_parsed_email(attachments=[])
+        parse.return_value.body_parts = [BodyPart("You paid $5", is_html=False)]
+        process.return_value = ProcessingResult(entries=[_sample_entry()], rejections=[], receipt_s3_uri="s3://x")
+        yield _BodyMocks(parse, render, process, success, no_receipt, skipped, limit, failure, detailed, tag)
+
+
+class TestEmailBody:
+    def test_the_body_becomes_a_pdf_and_the_raw_email_is_kept(self, body_mocks: _BodyMocks) -> None:
+        from corderohq.receipt_handler import _handle
+
+        result = _handle(_make_ses_event())
+
+        assert result["statusCode"] == 200
+        function_name, bucket, render_id, html = body_mocks.render.call_args[0]
+        assert (function_name, bucket, render_id) == ("test-renderer", "test-bucket", "msg-123")
+        assert "You paid $5" in html
+        kwargs = body_mocks.process.call_args[1]
+        assert (kwargs["data"], kwargs["content_type"]) == (b"pdf", "application/pdf")
+        assert kwargs["email_source"] == b"raw-email"
+        body_mocks.success.assert_called_once()
+        body_mocks.tag.assert_called_once()
+
+    def test_an_inline_image_does_not_stop_the_render(self, body_mocks: _BodyMocks) -> None:
+        body_mocks.parse.return_value.attachments = [Attachment("logo.png", "image/png", b"x", "logo", inline=True)]
+
+        from corderohq.receipt_handler import _handle
+
+        _handle(_make_ses_event())
+
+        body_mocks.render.assert_called_once()
+
+    def test_an_attachment_with_an_expense_skips_the_render(self, body_mocks: _BodyMocks) -> None:
+        body_mocks.parse.return_value.attachments = [Attachment("r.pdf", "application/pdf", b"x")]
+
+        from corderohq.receipt_handler import _handle
+
+        _handle(_make_ses_event())
+
+        body_mocks.render.assert_not_called()
+        assert "email_source" not in body_mocks.process.call_args[1]
+
+    def test_attachments_with_no_expense_make_the_app_read_the_body(self, body_mocks: _BodyMocks) -> None:
+        body_mocks.parse.return_value.attachments = [Attachment("terms.pdf", "application/pdf", b"x")]
+        body_mocks.process.side_effect = [_NOTHING_FOUND, body_mocks.process.return_value]
+
+        from corderohq.receipt_handler import _handle
+
+        result = _handle(_make_ses_event())
+
+        assert result["statusCode"] == 200
+        assert [call[1]["data"] for call in body_mocks.process.call_args_list] == [b"x", b"pdf"]
+        body_mocks.success.assert_called_once()
+        body_mocks.no_receipt.assert_not_called()
+
+    def test_no_expense_in_an_attachment_or_the_body_sends_one_notification(self, body_mocks: _BodyMocks) -> None:
+        body_mocks.parse.return_value.attachments = [Attachment("terms.pdf", "application/pdf", b"x")]
+        body_mocks.process.return_value = _NOTHING_FOUND
+
+        from corderohq.receipt_handler import _handle
+
+        _handle(_make_ses_event())
+
+        body_mocks.no_receipt.assert_called_once()
+
+    def test_one_attachment_with_an_expense_is_enough_to_skip_the_body(self, body_mocks: _BodyMocks) -> None:
+        body_mocks.parse.return_value.attachments = [
+            Attachment("r.pdf", "application/pdf", b"x"),
+            Attachment("terms.pdf", "application/pdf", b"y"),
+        ]
+        body_mocks.process.side_effect = [body_mocks.process.return_value, _NOTHING_FOUND]
+
+        from corderohq.receipt_handler import _handle
+
+        _handle(_make_ses_event())
+
+        body_mocks.render.assert_not_called()
+        body_mocks.no_receipt.assert_not_called()
+
+    @pytest.mark.parametrize(("count", "reads"), [(3, 3), (4, 0), (50, 0)])
+    def test_an_email_has_at_most_three_attachments(self, body_mocks: _BodyMocks, count: int, reads: int) -> None:
+        logos = [Attachment(f"logo{i}.png", "image/png", b"x", f"logo{i}", inline=True) for i in range(5)]
+        receipts = [Attachment(f"r{i}.pdf", "application/pdf", b"x") for i in range(count)]
+        body_mocks.parse.return_value.attachments = logos + receipts
+
+        from corderohq.receipt_handler import _handle
+
+        _handle(_make_ses_event())
+
+        assert body_mocks.process.call_count == reads
+        assert body_mocks.limit.call_count == (0 if reads else 1)
+        body_mocks.render.assert_not_called()
+        body_mocks.tag.assert_called_once()
+
+    def test_a_rejected_attachment_skips_the_body(self, body_mocks: _BodyMocks) -> None:
+        body_mocks.parse.return_value.attachments = [Attachment("r.pdf", "application/pdf", b"x")]
+        rejection = RejectionDetail("r.pdf", "Gym", "Not HSA")
+        body_mocks.process.return_value = ProcessingResult(entries=[], rejections=[rejection], receipt_s3_uri=None)
+
+        from corderohq.receipt_handler import _handle
+
+        with patch("corderohq.receipt_handler.notify_rejection") as reject:
+            _handle(_make_ses_event())
+
+        reject.assert_called_once()
+        body_mocks.render.assert_not_called()
+
+    def test_a_failed_attachment_skips_the_body(self, body_mocks: _BodyMocks) -> None:
+        body_mocks.parse.return_value.attachments = [Attachment("r.pdf", "application/pdf", b"x")]
+        body_mocks.process.side_effect = RuntimeError("The PDF has a password")
+
+        from corderohq.receipt_handler import _handle
+
+        result = _handle(_make_ses_event())
+
+        assert result["statusCode"] == 500
+        body_mocks.failure.assert_called_once()
+        body_mocks.render.assert_not_called()
+
+    def test_a_file_that_the_app_cannot_read_sends_a_notification(self, body_mocks: _BodyMocks) -> None:
+        body_mocks.parse.return_value.skipped_files = ["photo.heic"]
+
+        from corderohq.receipt_handler import _handle
+
+        _handle(_make_ses_event())
+
+        body_mocks.success.assert_called_once()
+        body_mocks.skipped.assert_called_once_with(["photo.heic"])
+
+    def test_a_body_with_no_expense_sends_a_notification(self, body_mocks: _BodyMocks) -> None:
+        body_mocks.process.return_value = _NOTHING_FOUND
+
+        from corderohq.receipt_handler import _handle
+
+        _handle(_make_ses_event())
+
+        body_mocks.no_receipt.assert_called_once()
+        body_mocks.success.assert_not_called()
+
+    def test_a_render_failure_is_reported(self, body_mocks: _BodyMocks) -> None:
+        body_mocks.render.side_effect = RuntimeError("Chromium stopped")
+
+        from corderohq.receipt_handler import _handle
+
+        result = _handle(_make_ses_event())
+
+        assert result["statusCode"] == 500
+        body_mocks.process.assert_not_called()
+        body_mocks.failure.assert_called_once()
+        body_mocks.detailed.assert_called_once()
+        body_mocks.tag.assert_called_once()
 
 
 class TestWebAnalyzePath:

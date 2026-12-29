@@ -12,8 +12,9 @@ with its own site, data, and email address:
 
 You can add a receipt in two ways:
 
-1. **Email** — Send a photo or a PDF to the address of the stage. The app reads it, adds rows to
-   the ledger, and sends a notification with the result.
+1. **Email** — Send a photo or a PDF to the address of the stage, or forward an email that shows the
+   receipt in its body. The app reads it, adds rows to the ledger, and sends a notification with the
+   result.
 2. **Web** — Sign in, upload a receipt, review the entries that Claude found, and save them.
 
 The site has three pages: the **Ledger** (a table that you can sort, filter, and edit), **Upload
@@ -34,6 +35,7 @@ For a receipt, the app does these steps:
 ```
 infra/                  AWS CDK infrastructure (TypeScript)
 lambda/                 Lambda function code (Python 3.13)
+    renderer/           The container image of the render Lambda (Chromium)
     src/corderohq/      Source code
     tests/              Unit tests
     scripts/            reset_hsa_dev.py (false data for dev), migrate_hsa_prod.py (the 2026 cutover)
@@ -70,6 +72,8 @@ termination protection.
 | `raw-emails/` | The emails from SES | 7 days after processing, else 30 days |
 | `raw-uploads/` | The files of the web upload, before the analysis | 1 day |
 | `pending/` | The analyzed receipts that wait for the review step | 1 day |
+| `render/` | The HTML and the PDF of an email body, between the two Lambdas | 1 day |
+| `email-sources/{year}/` | The raw email of each receipt from an email body | Never |
 
 ### Hsa-{stage}-ReceiptsStack
 
@@ -77,6 +81,9 @@ The email pipeline and the analysis. It holds the receipt Lambda `hsa-receipt-ar
 which carries Ghostscript with it. It also holds the household topic `hsa-notifications-{stage}`,
 the SES rule `hsa-receipts-{stage}` in `corderohq-inbound`, the SES identity of the mail domain with
 Easy DKIM, its three DKIM records, and its MX record. The prod identity has RETAIN.
+
+It also holds the render Lambda `hsa-email-renderer-{stage}`. This one runs from a container image,
+because Chromium is too large for a zip package. It has no permission except its logs.
 
 ### Hsa-{stage}-WebStack
 
@@ -107,7 +114,7 @@ DnsStack (corderohq.com)
 Email --> SES (corderohq-inbound) --> S3 (raw-emails/) + receipt Lambda
                                             |
                                       The Lambda then:
-                                        1. Checks the email authentication (SPF and DKIM)
+                                        1. Checks the email authentication (SPF, DKIM, and DMARC)
                                         2. Compares the sender against the allowed senders
                                         3. Sends each attachment to Claude
                                         4. Converts each eligible receipt to PDF/A
@@ -117,6 +124,54 @@ Email --> SES (corderohq-inbound) --> S3 (raw-emails/) + receipt Lambda
 ```
 
 An email receipt goes into the ledger at once, with no review step.
+
+### A receipt in the email body
+
+The app reads the attachments first. It reads the body in these two cases only:
+
+- The email has no attachment. An image that the HTML body shows inline, such as a logo, does not count
+  as an attachment.
+- The app read every attachment, and Claude found no expense in any of them.
+
+An email can hold the same receipt in its body and in an attachment, so the app does not read both when
+an attachment shows an expense. This is also true for an expense that is not eligible. The steps before
+Claude are then:
+
+```
+receipt Lambda   1. Makes one HTML document from the body (hsa/email_html.py), with the original subject at the
+                    top if the body does not already show it
+                 2. Downloads the remote images, and puts each image in the HTML as data
+                 3. Puts the HTML in render/{messageId}.html
+                 4. Calls the render Lambda, and waits
+render Lambda    5. Reads the HTML, and writes render/{messageId}.pdf, through two presigned URLs
+receipt Lambda   6. Reads the PDF, and continues as for an attached PDF
+```
+
+The app then does three more things for this type of receipt:
+
+- It keeps the raw email at `email-sources/{year}/`, with the same name as the PDF.
+- It writes "Made from the email body" in the Notes column of each row, and in the notification.
+- It sends a "Not Accepted" notification if the body is empty, or if Claude finds no expense in it.
+
+An email can have at most 3 attachments, without the inline images. With more, the app reads none of them,
+and sends a "Not Accepted" notification. AWS does not run a failed email again, because a second run would
+add the same receipts to the ledger again.
+
+The app cannot read some file types, such as HEIC and Word. It skips such a file, and a notification
+names it. A PGP signature or key gets no notification.
+
+Claude reads the PDF, and not the HTML. An unreadable PDF thus gives no amount, provider, or date,
+and the app rejects it.
+
+**The images** (`hsa/remote_images.py`). The code downloads from public https addresses only. It
+checks each address again after a redirect, and it connects to the address that it checked. It
+limits the count, the size, and the total time. It removes the images that a reader cannot see,
+because they track the reader. A labeled box, such as "Image not available: Acme logo", takes the
+place of an image that did not arrive.
+
+**The render Lambda** (`lambda/renderer/`). Chromium runs with no JavaScript and no network. The
+function has a limit of 60 seconds, and the receipt Lambda has 5 minutes. The receipt Lambda
+reports each failure of the render Lambda, so the render Lambda has no alarm.
 
 ## Web flow
 
@@ -156,7 +211,8 @@ util.py                 Shared helpers (get_env_var, parse_date, today)
 
 aws/                    AWS service wrappers
     s3.py               The receipts, the ledger with conditional writes, the uploads, the pending files
-    ses.py              The email parsing and the attachments
+    ses.py              The email parsing, the attachments, and the body parts
+    email_renderer.py   The call to the render Lambda
     sns.py              The notifications
     ssm.py              SSM Parameter Store
 
@@ -166,6 +222,8 @@ hsa/                    The HSA logic
     ledger_rows.py      The ledger rows as JSON, and the server checks of a save
     ledger_store.py     The append of email rows, with a new try after a conflict
     limits.py           The size, page, and date limits
+    email_html.py       The HTML document from an email body
+    remote_images.py    The safe download of the images of an email
     images.py           The images for Claude
     pdf.py              The PDF/A conversion through Ghostscript
     processor.py        The analysis of one receipt
@@ -203,7 +261,7 @@ user first: `all-access-{stage}` or `hsa-{stage}`. Then it routes by method and 
 | `GET /api/ledger` | The rows, the ETag, the reimbursable total, and the values and limits that the page checks |
 | `PUT /api/ledger` | Saves the rows. `409` if the ledger changed after the page read it. `400` with each problem by row and field. |
 | `GET /api/receipt?key=` | A presigned GET of one receipt |
-| `DELETE /api/receipt?key=` | Deletes an orphaned receipt. `409` if a ledger row points to it. |
+| `DELETE /api/receipt?key=` | Deletes an orphaned receipt, and its raw email. `409` if a ledger row points to it. |
 | `POST /api/uploads` | A presigned POST for one file |
 | `POST /api/receipts/analyze` | The analysis of an upload, with the force-store and store-only flags |
 | `POST /api/receipts/commit` | The save of the reviewed entries |
@@ -215,8 +273,9 @@ The server checks every rule that the page checks, and returns `400` when a rule
 
 `process_receipt` accepts two kinds of event:
 
-- **SES events**, from email. It checks the SPF and DKIM verdicts, gets the raw email from S3,
-  compares the sender against the allowed senders, and reads each attachment.
+- **SES events**, from email. It checks the SPF, DKIM, and DMARC verdicts, gets the raw email from S3,
+  compares the sender against the allowed senders, and reads each attachment. If no attachment
+  shows an expense, it reads the body.
 - **`web-analyze` events**, from the API. It reads the uploaded file, and returns the entries for
   the review, or the URI of a stored receipt.
 
@@ -281,6 +340,7 @@ of Duplicate.
 | `SSM_API_KEY_PARAM` | The SSM path to the Anthropic API key |
 | `SSM_ALLOWED_SENDERS_PARAM` | The SSM path to the allowed senders |
 | `SSM_PATIENTS_PARAM` | The SSM path to the patient names |
+| `RENDERER_FUNCTION_NAME` | The render Lambda to call for an email body |
 
 `LD_LIBRARY_PATH` and `GS_LIB` are not function environment variables. `pdf.py` sets them on
 the Ghostscript subprocess only. See the note in the PDF/A conversion section.
@@ -314,7 +374,8 @@ developer. Only the email path sends these messages.
 |---|---|
 | HSA Receipt Archived | A receipt goes into the ledger |
 | HSA Receipt Not Eligible | Claude rejects a receipt |
-| HSA Receipt Not Accepted | The receipt is over a limit |
+| HSA Receipt Not Accepted | The receipt is over a limit, or the app finds no expense in an email |
+| HSA File Not Read | An email has a file of a type that the app cannot read |
 | HSA Receipt Processing Failed | The app cannot read an attachment |
 
 ### `corderohq-alerts` — the shared alert topic
@@ -397,9 +458,15 @@ that date, delete it by hand.
   pattern matches keeps its quote in `top_body`. The log line in `receipt_handler.py` prints
   the length of `top_body` next to the length of `body`, and a pair of equal lengths on a reply
   shows that no pattern matched.
-- **SPF and DKIM checks** — They stop an attacker who makes a false email address.
+- **SPF, DKIM, and DMARC checks** — They stop an attacker who makes a false email address. DMARC proves
+  that the domain in the From address sent the email. A sender domain must publish a DMARC record.
 - **S3 versions** — They protect the ledger if someone writes over it by mistake.
 - **Ghostscript inside the Lambda** — It is part of the deployment, and not a Lambda layer. One
   fewer thing to manage.
+- **Chromium in its own Lambda** — Chromium shows an email as a mail client does. Its own function
+  keeps the HTML of strangers away from the ledger and the API key.
+- **The raw email stays** — No person checks a PDF from an email body, so the source is always
+  available.
+- **The images go into the PDF at once** — The links in an old email stop working.
 - **A CloudFront function for the app routes** — It sends each route of the React app to
   `/index.html`. The distribution has no error pages, so an API error stays an API error.

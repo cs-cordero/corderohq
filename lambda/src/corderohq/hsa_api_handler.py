@@ -22,6 +22,7 @@ from corderohq.aws.s3 import (
     LedgerConflictError,
     delete_object,
     delete_pending,
+    email_source_key,
     fetch_ledger_snapshot,
     fetch_pending_metadata,
     generate_presigned_receipt_url,
@@ -206,7 +207,11 @@ def _get_receipt(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def _delete_receipt(event: dict[str, Any]) -> dict[str, Any]:
-    """Delete one orphaned receipt. A receipt that a ledger row points to cannot be deleted here."""
+    """Delete one orphaned receipt, and its raw email if it has one.
+
+    A receipt that a ledger row points to cannot be deleted here.
+    """
+
     key = _receipt_key_param(event)
     if object_size(_BUCKET, key) is None:
         return _text(404, "No receipt has this key")
@@ -216,6 +221,10 @@ def _delete_receipt(event: dict[str, Any]) -> dict[str, Any]:
     if any(row.receipt_s3_uri == uri for row in rows):
         return _text(409, "A ledger row points to this receipt, so it is not orphaned")
 
+    # The PDF goes last. If this request fails in the middle, the drift page still shows the PDF for a new try.
+    source_key = email_source_key(key)
+    if object_size(_BUCKET, source_key) is not None:
+        delete_object(_BUCKET, source_key)
     delete_object(_BUCKET, key)
     return _json(200, {"deleted": key})
 

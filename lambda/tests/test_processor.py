@@ -39,6 +39,7 @@ class _Mocks:
     append: MagicMock
     store_pending: MagicMock
     pages: MagicMock
+    store_source: MagicMock
 
 
 @pytest.fixture
@@ -50,9 +51,10 @@ def mocks() -> Iterator[_Mocks]:
         patch("corderohq.hsa.processor.append_ledger_entries") as append,
         patch("corderohq.hsa.processor.store_pending") as pending,
         patch("corderohq.hsa.processor.get_page_count", return_value=1) as pages,
+        patch("corderohq.hsa.processor.store_email_source") as source,
     ):
         check.return_value = [_make_eligibility_result()]
-        yield _Mocks(check, convert, store, append, pending, pages)
+        yield _Mocks(check, convert, store, append, pending, pages, source)
 
 
 def _email(data: bytes = b"data", content_type: str = "image/jpeg", force_store: bool = False) -> ProcessingResult:
@@ -70,6 +72,21 @@ class TestProcessAttachment:
         mocks.store_receipt.assert_called_once()
         mocks.append.assert_called_once_with("bucket", result.entries)
         mocks.check.assert_called_once_with("key", b"data", "image/jpeg", _PATIENTS)
+
+    def test_an_attachment_keeps_no_raw_email_and_gets_no_note(self, mocks: _Mocks) -> None:
+        assert _email().entries[0].notes == ""
+        mocks.store_source.assert_not_called()
+
+    def test_an_email_body_keeps_the_raw_email_and_gets_a_note(self, mocks: _Mocks) -> None:
+        result = process_attachment(b"d", "application/pdf", "body", False, "key", "bucket", _PATIENTS, b"raw")
+
+        assert result.entries[0].notes == "Made from the email body"
+        mocks.store_source.assert_called_once_with("bucket", "s3://b/receipts/2025/r.pdf", b"raw")
+
+    def test_an_ineligible_email_body_keeps_no_raw_email(self, mocks: _Mocks) -> None:
+        mocks.check.return_value = [_make_eligibility_result(is_eligible=False)]
+        process_attachment(b"d", "application/pdf", "body", False, "key", "bucket", _PATIENTS, b"raw")
+        mocks.store_source.assert_not_called()
 
     def test_ineligible_receipt_returns_rejection(self, mocks: _Mocks) -> None:
         mocks.check.return_value = [_make_eligibility_result(is_eligible=False)]

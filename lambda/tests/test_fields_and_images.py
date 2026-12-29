@@ -1,12 +1,15 @@
 """Tests for the patient list and the image step before Claude."""
 
 import io
+import struct
+import zlib
 
 import pytest
 from PIL import Image
 
 from corderohq.hsa.fields import parse_patients
-from corderohq.hsa.images import prepare_image_for_claude
+from corderohq.hsa.images import check_image_pixels, prepare_image_for_claude
+from corderohq.hsa.limits import ReceiptLimitError
 
 
 class TestParsePatients:
@@ -49,3 +52,31 @@ class TestPrepareImage:
         assert content_type == "image/png"
         with Image.open(io.BytesIO(data)) as img:
             assert img.size == (784, 1568)
+
+
+def _png_with_size(width: int, height: int) -> bytes:
+    """Return a small PNG that says it has this size. It holds almost no pixels, as a harmful file does."""
+
+    def chunk(name: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"0")) + chunk(b"IEND", b"")
+
+
+def test_check_image_pixels_accepts_a_phone_photo() -> None:
+    data = _png_with_size(8064, 6048)
+    with Image.open(io.BytesIO(data)) as img:
+        assert img.size == (8064, 6048)
+    check_image_pixels("photo.png", data)
+
+
+@pytest.mark.parametrize(("width", "height"), [(8000, 7000), (60000, 60000)])
+@pytest.mark.filterwarnings("ignore::PIL.Image.DecompressionBombWarning")
+def test_check_image_pixels_refuses_a_very_large_image(width: int, height: int) -> None:
+    with pytest.raises(ReceiptLimitError, match="50 megapixels"):
+        check_image_pixels("bomb.png", _png_with_size(width, height))
+
+
+def test_check_image_pixels_leaves_a_damaged_file_to_the_next_step() -> None:
+    check_image_pixels("damaged.png", b"not an image")

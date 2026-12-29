@@ -14,6 +14,11 @@ _LEDGER_KEY = "ledger/hsa-receipts.csv"
 _PENDING_PREFIX = "pending/"
 _RAW_UPLOAD_PREFIX = "raw-uploads/"
 _RECEIPT_PREFIX = "receipts/"
+_EMAIL_SOURCE_PREFIX = "email-sources/"
+_RENDER_PREFIX = "render/"
+
+# The render Lambda uses its URLs at once, and it stops after 60 seconds.
+_RENDER_URL_SECONDS = 120
 
 # The S3 error codes for a conditional write that lost. 412 means that the object changed. 409
 # means that another conditional write to the same key ran at the same time.
@@ -47,6 +52,58 @@ def store_receipt(bucket: str, pdf_data: bytes, receipt_date: str, provider: str
     receipt_key = _free_receipt_key(bucket, receipt_date, provider, short_description)
     _S3_CLIENT.put_object(Bucket=bucket, Key=receipt_key, Body=pdf_data, ContentType="application/pdf")
     return f"s3://{bucket}/{receipt_key}"
+
+
+def email_source_key(receipt_key: str) -> str:
+    """Return the key of the raw email that belongs to a receipt. It has the year and the name of the PDF."""
+
+    return f"{_EMAIL_SOURCE_PREFIX}{receipt_key.removeprefix(_RECEIPT_PREFIX).removesuffix('.pdf')}.eml"
+
+
+def store_email_source(bucket: str, uri: str, raw_email: bytes) -> None:
+    """Keep the raw email of a receipt that the app made from an email body. It never expires."""
+
+    receipt_key = receipt_key_from_uri(bucket, uri)
+    if receipt_key is None:
+        raise ValueError(f"{uri} is not a receipt in this bucket")
+    _S3_CLIENT.put_object(
+        Bucket=bucket, Key=email_source_key(receipt_key), Body=raw_email, ContentType="message/rfc822"
+    )
+
+
+def store_render_input(bucket: str, render_id: str, html: str) -> None:
+    """Put the HTML of an email body in render/ for the render Lambda."""
+
+    _S3_CLIENT.put_object(
+        Bucket=bucket,
+        Key=f"{_RENDER_PREFIX}{render_id}.html",
+        Body=html.encode("utf-8"),
+        ContentType="text/html; charset=utf-8",
+    )
+
+
+def generate_presigned_render_urls(bucket: str, render_id: str) -> dict[str, str]:
+    """Return the event of the render Lambda: one URL to read the HTML, and one URL to write the PDF."""
+
+    return {
+        "html_url": _S3_CLIENT.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": bucket, "Key": f"{_RENDER_PREFIX}{render_id}.html"},
+            ExpiresIn=_RENDER_URL_SECONDS,
+        ),
+        "pdf_url": _S3_CLIENT.generate_presigned_url(
+            "put_object",
+            Params={"Bucket": bucket, "Key": f"{_RENDER_PREFIX}{render_id}.pdf", "ContentType": "application/pdf"},
+            ExpiresIn=_RENDER_URL_SECONDS,
+        ),
+    }
+
+
+def fetch_rendered_pdf(bucket: str, render_id: str) -> bytes:
+    """Fetch the PDF that the render Lambda made."""
+
+    response = _S3_CLIENT.get_object(Bucket=bucket, Key=f"{_RENDER_PREFIX}{render_id}.pdf")
+    return response["Body"].read()
 
 
 def _free_receipt_key(bucket: str, receipt_date: str, provider: str, short_description: str) -> str:

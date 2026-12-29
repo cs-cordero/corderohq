@@ -1,4 +1,5 @@
 import * as cdk from "aws-cdk-lib";
+import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
@@ -23,7 +24,7 @@ interface HsaReceiptsStackProps extends cdk.StackProps {
 /**
  * The receipt processing of one stage. The receipt Lambda reads a receipt with Claude, makes the
  * PDF/A, and writes to the ledger. Two paths call it: SES for an email, and the HSA API for a web
- * upload.
+ * upload. The render Lambda makes a PDF from an email body, if no attachment shows an expense.
  *
  * The SES rule goes into the shared rule set `corderohq-inbound` of PlatformStack. That rule set is
  * active only after the cutover, so email to a stage works only after that.
@@ -34,8 +35,12 @@ interface HsaReceiptsStackProps extends cdk.StackProps {
  * - SNS topic: hsa-notifications-{stage} (household results; the family subscribes by email)
  * - CloudWatch log group: /aws/lambda/hsa-receipt-archiver-{stage}
  * - Lambda function: hsa-receipt-archiver-{stage} (Python 3.13, Ghostscript bundled)
+ * - Lambda event invoke config: no automatic retry of hsa-receipt-archiver-{stage}
  * - IAM policy: S3 read/write on the data bucket, SSM GetParameter on /hsa/{stage}/*, SNS Publish on
- *   the household topic and the alert topic
+ *   the household topic and the alert topic, and Invoke on the render Lambda
+ * - CloudWatch log group: /aws/lambda/hsa-email-renderer-{stage}
+ * - Lambda function: hsa-email-renderer-{stage} (container image with Chromium, in the asset repository
+ *   of the CDK bootstrap stack; no permission except its logs)
  * - CloudWatch alarm (prod stage only): hsa-receipt-archiver-prod-errors → shared alert topic
  * - SES receipt rule: hsa-receipts-{stage} in corderohq-inbound (receipts@{stage mail domain} → S3
  *   raw-emails/ + Lambda)
@@ -65,7 +70,8 @@ export class HsaReceiptsStack extends cdk.Stack {
             topicName: `hsa-notifications-${stage}`,
         });
 
-        this.handler = this.createLambda(props, notificationTopic);
+        const renderer = this.createRenderer(stage);
+        this.handler = this.createLambda(props, notificationTopic, renderer);
 
         // Alarms for the prod stage only. The dev Lambda fails often during development, and an
         // alarm on dev would make noise and hide a real one.
@@ -91,7 +97,36 @@ export class HsaReceiptsStack extends cdk.Stack {
         this.createMailDomain(props.rootZone, stage);
     }
 
-    private createLambda(props: HsaReceiptsStackProps, notificationTopic: sns.Topic): lambda.Function {
+    /**
+     * The Lambda function that turns an email body into a PDF. It reads HTML from strangers, so it gets no
+     * permission on the bucket: the receipt Lambda gives it presigned URLs. It has no alarm, because the
+     * receipt Lambda waits for it and reports each failure, a timeout or a crash too.
+     */
+    private createRenderer(stage: Stage): lambda.Function {
+        const logGroup = new logs.LogGroup(this, "RendererLogGroup", {
+            logGroupName: `/aws/lambda/hsa-email-renderer-${stage}`,
+            retention: logs.RetentionDays.ONE_MONTH,
+            removalPolicy: cdk.RemovalPolicy.DESTROY,
+        });
+
+        return new lambda.DockerImageFunction(this, "EmailRenderer", {
+            functionName: `hsa-email-renderer-${stage}`,
+            code: lambda.DockerImageCode.fromImageAsset("../lambda/renderer", {
+                platform: ecrAssets.Platform.LINUX_AMD64,
+            }),
+            architecture: lambda.Architecture.X86_64,
+            memorySize: 2048,
+            // The receipt Lambda waits for this function, so this must stay well below its own timeout.
+            timeout: cdk.Duration.seconds(60),
+            logGroup,
+        });
+    }
+
+    private createLambda(
+        props: HsaReceiptsStackProps,
+        notificationTopic: sns.Topic,
+        renderer: lambda.Function,
+    ): lambda.Function {
         const { stage, dataBucket } = props;
 
         const logGroup = new logs.LogGroup(this, "LambdaLogGroup", {
@@ -126,6 +161,9 @@ export class HsaReceiptsStack extends cdk.Stack {
             }),
             memorySize: 1024,
             timeout: cdk.Duration.minutes(5),
+            // SES starts this function asynchronously, and AWS then runs a failed email again, two times by
+            // default. A second run would add the receipts of the first run to the ledger again.
+            retryAttempts: 0,
             logGroup,
             // `LD_LIBRARY_PATH` and `GS_LIB` are absent on purpose. The Ghostscript libraries
             // in `/var/task/lib` include a `libcrypto.so.3` from the build image. A
@@ -139,10 +177,12 @@ export class HsaReceiptsStack extends cdk.Stack {
                 SSM_API_KEY_PARAM: `/hsa/${stage}/anthropic-api-key`,
                 SSM_ALLOWED_SENDERS_PARAM: `/hsa/${stage}/allowed-senders`,
                 SSM_PATIENTS_PARAM: `/hsa/${stage}/patients`,
+                RENDERER_FUNCTION_NAME: renderer.functionName,
             },
         });
 
         dataBucket.grantReadWrite(handler);
+        renderer.grantInvoke(handler);
 
         handler.addToRolePolicy(
             new iam.PolicyStatement({

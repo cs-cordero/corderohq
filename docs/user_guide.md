@@ -45,8 +45,12 @@ A deploy does these steps:
    `cdk synth`. It keeps the asset folders in `infra/cdk.out`, so Docker builds a Lambda bundle
    again only when its source changed. After the synth, it removes each asset that no stack uses.
 4. It deploys each stack of the target with `cdk deploy --exclusively`, at most 4 stacks at one
-   time. A stack still waits for the stacks that it depends on.
+   time by default. A stack still waits for the stacks that it depends on.
 5. It shows the status.
+
+`--concurrency 1` deploys one stack at a time. Use it when a deploy stops with "security-sensitive
+updates, but concurrency is greater than 1". The CDK then shows each security change, such as a new
+IAM permission, and asks you to approve it.
 
 `--force` skips step 2 for `dev`. For `prod` and `all`, you must give `--force` and
 `--seriously-force-on-prod` together. Then the script skips steps 1 and 2.
@@ -221,6 +225,18 @@ Send an image or a PDF as an attachment to `receipts@hsa.corderohq.com`, or to
 The app reads the receipt, adds the rows to the ledger, and sends an SNS notification with the
 result.
 
+If the receipt is the email itself, forward that email with no attachment. The app makes a PDF from
+the body, and writes "Made from the email body" in the Notes column. Look at these PDFs from time to
+time. The app also keeps the raw email in S3, under `email-sources/`.
+
+If the email has an attachment, the app reads the attachment first. It reads the body only if no
+attachment shows an expense. If the body and an attachment are two different receipts, send two emails.
+
+One email can have at most 3 attachments. With more, the app reads none of them, and sends a notification.
+An image can have at most 50 megapixels.
+
+The app cannot read a HEIC photo or a Word file. A notification names each file that the app skipped.
+
 To store a receipt that Claude rejects, send the email again with `FORCE_STORE` in the body.
 
 Write `FORCE_STORE` in your own text, at the top. The app reads the new text only, and it ignores
@@ -390,6 +406,19 @@ Note: the Lambda keeps each SSM value in its memory. After you change a paramete
 reads the new value at its next cold start. To force a cold start, change any environment variable
 on the Lambda. You can add a variable that does nothing, and then remove it.
 
+### Update Chromium
+
+The render Lambda carries Chromium, and Chromium gets frequent security fixes. Each Playwright
+version brings one Chromium version. To update it, change the version in
+`lambda/renderer/requirements.txt` to the newest one, and then deploy.
+
+Each new image stays in ECR and costs a few cents each month. To delete the images that no stack
+uses, run this from `infra/`. The command asks before it deletes:
+
+```bash
+npx cdk gc --unstable=gc --type=ecr
+```
+
 ### S3 tasks
 
 ```bash
@@ -399,6 +428,9 @@ aws s3 cp s3://BUCKET/ledger/hsa-receipts.csv ./hsa-receipts.csv
 
 # List the receipts in the archive
 aws s3 ls s3://BUCKET/receipts/ --recursive
+
+# Get the raw email of a receipt from an email body
+aws s3 cp s3://BUCKET/email-sources/YEAR/NAME.eml ./receipt.eml
 ```
 
 ## Costs

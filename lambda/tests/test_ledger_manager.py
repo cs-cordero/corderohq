@@ -338,3 +338,9 @@ def test_duplicate_pct_column_empty_when_zero() -> None:
     reader = csv.reader(io.StringIO(ledger))
     rows = list(reader)
     assert rows[1][12] == ""
+
+
+def test_add_ledger_entry_writes_the_notes(sample_ledger_entry: LedgerEntry) -> None:
+    sample_ledger_entry.notes = "Made from the email body"
+    row = next(csv.DictReader(io.StringIO(add_ledger_entry(None, sample_ledger_entry))))
+    assert row["Notes"] == "Made from the email body"

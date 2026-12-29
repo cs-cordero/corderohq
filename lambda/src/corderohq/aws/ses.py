@@ -4,13 +4,36 @@ import email
 import email.policy
 import html
 import re
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
+from email.message import Message
+from urllib.parse import unquote
 
 from corderohq.hsa.limits import RECEIPT_CONTENT_TYPES
 
 # A mail client can send the body as plain text, as HTML, or as both. Read every form, because
 # the body carries the FORCE_STORE flag. An HTML-only email left the body empty before.
 _TEXT_CONTENT_TYPES = frozenset({"text/plain", "text/html"})
+
+# The files that a mail client adds to sign or encrypt an email. The sender did not attach them.
+_SECURITY_CONTENT_TYPES = frozenset(
+    {
+        "application/pgp-encrypted",
+        "application/pgp-keys",
+        "application/pgp-signature",
+        "application/pkcs7-signature",
+        "application/x-pkcs7-signature",
+    }
+)
+
+# The first bytes of each file type that the app reads. Some mail clients label a PDF as application/octet-stream.
+_FILE_SIGNATURES = (
+    (re.compile(rb"%PDF-"), "application/pdf"),
+    (re.compile(rb"\xff\xd8\xff"), "image/jpeg"),
+    (re.compile(rb"\x89PNG\r\n\x1a\n"), "image/png"),
+    (re.compile(rb"GIF8[79]a"), "image/gif"),
+    (re.compile(rb"RIFF.{4}WEBP", re.DOTALL), "image/webp"),
+)
 
 # A tag that ends a line becomes a newline. The quote search below reads the body line by line,
 # and an HTML body can hold its whole text on one line.
@@ -48,6 +71,10 @@ _FROM_PATTERN = re.compile(r"^\s*from:\s*\S", re.IGNORECASE)
 _FOLLOWING_HEADER_PATTERN = re.compile(r"^\s*(?:sent|date|to|subject):\s*\S", re.IGNORECASE)
 
 
+# The Content-ID of each inline image that an HTML body shows, such as `<img src="cid:logo@example">`.
+_CID_PATTERN = re.compile(r"""\bcid:([^"'\s)>]+)""", re.IGNORECASE)
+
+
 @dataclass
 class ParsedEmail:
     sender: str
@@ -61,6 +88,16 @@ class ParsedEmail:
     notification, and that notification names the flag in its instructions.
     """
     attachments: list["Attachment"]
+    body_parts: list["BodyPart"] = field(default_factory=list)
+    """The parts that a mail client shows, in order, with their markup. The quoted chain is included."""
+    skipped_files: list[str] = field(default_factory=list)
+    """The names of the attached files that the app cannot read, such as a Word file."""
+
+    @property
+    def has_true_attachment(self) -> bool:
+        """True if the email has an attachment that the HTML body does not show inline."""
+
+        return any(not attachment.inline for attachment in self.attachments)
 
 
 @dataclass
@@ -68,6 +105,15 @@ class Attachment:
     filename: str
     content_type: str
     data: bytes
+    content_id: str = ""
+    inline: bool = False
+    """True for an image that the HTML body shows, such as a logo."""
+
+
+@dataclass
+class BodyPart:
+    text: str
+    is_html: bool
 
 
 def parse_ses_email(raw_email: bytes) -> ParsedEmail:
@@ -82,6 +128,7 @@ def parse_ses_email(raw_email: bytes) -> ParsedEmail:
     body_parts: list[str] = []
     top_body_parts: list[str] = []
     attachments: list[Attachment] = []
+    skipped: list[tuple[str, str]] = []
 
     for part in msg.walk():
         content_type = part.get_content_type()
@@ -98,19 +145,81 @@ def parse_ses_email(raw_email: bytes) -> ParsedEmail:
                 else:
                     body_parts.append(raw_text)
                     top_body_parts.append(raw_text)
-        elif content_type in RECEIPT_CONTENT_TYPES:
+        elif not part.is_multipart() and content_type not in _SECURITY_CONTENT_TYPES:
             payload = part.get_payload(decode=True)
-            if isinstance(payload, bytes):
-                filename = part.get_filename() or f"attachment.{content_type.split('/')[-1]}"
-                attachments.append(Attachment(filename=filename, content_type=content_type, data=payload))
+            if not isinstance(payload, bytes):
+                continue
+            filename = part.get_filename()
+            receipt_type = content_type if content_type in RECEIPT_CONTENT_TYPES else _type_from_data(payload)
+            if receipt_type:
+                attachments.append(
+                    Attachment(
+                        filename=filename or f"attachment.{receipt_type.split('/')[-1]}",
+                        content_type=receipt_type,
+                        data=payload,
+                        content_id=_content_id(part),
+                    )
+                )
+            elif filename:
+                skipped.append((filename, _content_id(part)))
+
+    shown_parts = list(_shown_parts(msg))
+    shown_ids = {
+        unquote(content_id) for part in shown_parts if part.is_html for content_id in _CID_PATTERN.findall(part.text)
+    }
 
     return ParsedEmail(
         sender=sender,
         subject=subject,
         body="\n".join(body_parts),
         top_body=_strip_quoted_lines("\n".join(top_body_parts)),
-        attachments=attachments,
+        # An HTML body can link to a PDF by its Content-ID, but it cannot show the PDF.
+        attachments=[
+            replace(a, inline=a.content_type.startswith("image/") and a.content_id in shown_ids) for a in attachments
+        ],
+        body_parts=shown_parts,
+        skipped_files=[filename for filename, content_id in skipped if content_id not in shown_ids],
     )
+
+
+def _type_from_data(data: bytes) -> str | None:
+    """Return the content type of a file that the app can read, or None for another file."""
+
+    return next((content_type for signature, content_type in _FILE_SIGNATURES if signature.match(data)), None)
+
+
+def _content_id(part: Message) -> str:
+    return str(part.get("Content-ID", "")).strip().strip("<>")
+
+
+def _shown_parts(part: Message) -> Iterator[BodyPart]:
+    """Yield the text parts that a mail client shows.
+
+    A `multipart/alternative` part holds the same text in more than one form, so only its best form counts: the
+    HTML form if there is one, or else the plain form.
+    """
+
+    if part.is_multipart():
+        payload = part.get_payload()
+        children = [child for child in payload if isinstance(child, Message)] if isinstance(payload, list) else []
+        if part.get_content_type() == "multipart/alternative":
+            forms = [form for child in children if (form := list(_shown_parts(child)))]
+            html_forms = [form for form in forms if any(body_part.is_html for body_part in form)]
+            best = html_forms or forms
+            if best:
+                yield from best[-1]
+            return
+        for child in children:
+            yield from _shown_parts(child)
+        return
+
+    content_type = part.get_content_type()
+    if content_type not in _TEXT_CONTENT_TYPES or "attachment" in str(part.get("Content-Disposition", "")):
+        return
+    payload = part.get_payload(decode=True)
+    if isinstance(payload, bytes):
+        text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+        yield BodyPart(text=text, is_html=content_type == "text/html")
 
 
 def _strip_html(markup: str) -> str:

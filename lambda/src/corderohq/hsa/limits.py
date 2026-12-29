@@ -13,6 +13,12 @@ MAX_RECEIPT_BYTES = 10 * 1024 * 1024
 # The most pages that a PDF receipt can have.
 MAX_PDF_PAGES = 10
 
+# The most attachments that one email can have. An image that the email body shows inline does not count.
+MAX_ATTACHMENTS = 3
+
+# The most pixels that an image can have. A small file can open to a very large image, which uses all the memory.
+MAX_IMAGE_PIXELS = 50_000_000
+
 # The file types that the app accepts, on both paths.
 RECEIPT_CONTENT_TYPES = frozenset(
     {
@@ -26,7 +32,7 @@ RECEIPT_CONTENT_TYPES = frozenset(
 
 
 class ReceiptLimitError(ValueError):
-    """A receipt breaks a limit: the size, the page count, or the count of transactions.
+    """A receipt breaks a limit, such as the size, the page count, or the count of transactions.
 
     The sender can correct it, so the message goes to the sender and not to the developer alerts.
     """

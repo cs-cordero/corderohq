@@ -42,6 +42,8 @@ def notify_success(entries: list[LedgerEntry]) -> None:
     message = "\n".join([header, separator, *rows])
     if receipt_uri:
         message += f"\n\nReceipt: {receipt_uri}"
+    if entries and entries[0].notes:
+        message += f"\n\nNote: {entries[0].notes}"
 
     _SNS_CLIENT.publish(TopicArn=TOPIC_ARN, Subject=subject, Message=message)
 
@@ -65,6 +67,29 @@ def notify_limit(message: str) -> None:
         "Make the file smaller or split it, and then send it again."
     )
     _SNS_CLIENT.publish(TopicArn=TOPIC_ARN, Subject="HSA Receipt Not Accepted", Message=body)
+
+
+def notify_no_receipt(reason: str) -> None:
+    """Publish a notification when neither the attachments nor the body of an email hold a receipt."""
+
+    body = (
+        "The app did not find a receipt in your email.\n\n"
+        f"Reason: {reason}\n\n"
+        "Attach the receipt as an image or a PDF, or forward the email that shows the receipt."
+    )
+    _SNS_CLIENT.publish(TopicArn=TOPIC_ARN, Subject="HSA Receipt Not Accepted", Message=body)
+
+
+def notify_skipped_files(filenames: list[str]) -> None:
+    """Publish a notification that names the attached files that the app cannot read."""
+
+    names = "\n".join(f"  {filename}" for filename in filenames)
+    body = (
+        "The app cannot read these files from your email, so it skipped them:\n\n"
+        f"{names}\n\n"
+        "If one of them is a receipt, send it again as a PDF or as an image (JPEG, PNG, GIF, or WebP)."
+    )
+    _SNS_CLIENT.publish(TopicArn=TOPIC_ARN, Subject="HSA File Not Read", Message=body)
 
 
 def notify_rejection(filename: str, description: str, reasoning: str) -> None:

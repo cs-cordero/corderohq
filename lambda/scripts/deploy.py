@@ -18,7 +18,7 @@ _LAMBDA_SOURCE = _ROOT / "lambda" / "src"
 _CDK_OUT = _INFRA / "cdk.out"
 _ASSET_PREFIX = "asset."
 _ZIP_CACHE = _CDK_OUT / ".cache"
-_CONCURRENCY = "4"
+_DEFAULT_CONCURRENCY = 4
 _REGION = "us-east-1"
 _PROD_BRANCH = "main"
 _REMOTE = "origin"
@@ -44,10 +44,12 @@ A deploy does these steps:
   2. Run ./check.sh --no-fix. A failure stops the deploy.
   3. Remove the templates and the old builds, build the web apps, and run cdk synth.
      Lambda bundles stay cached, so Docker runs only for a changed Lambda source.
-  4. Deploy each stack of the target with `cdk deploy --exclusively`, 4 at a time.
+  4. Deploy each stack of the target with `cdk deploy --exclusively`, 4 at a time by default.
   5. Show the status.
 
 Options:
+  --concurrency <count>       Deploy at most this many stacks at a time. The CDK can ask you to approve a
+                              security change, such as a new IAM permission, only when the count is 1.
   --force                     dev: skip step 2.
   --seriously-force-on-prod   With --force, on prod or all: skip steps 1 and 2.
   -h, --help                  Show this help.
@@ -91,6 +93,7 @@ class Options:
     command: Command
     force: bool
     seriously_force_on_prod: bool
+    concurrency: int = _DEFAULT_CONCURRENCY
 
     @property
     def touches_prod(self) -> bool:
@@ -246,8 +249,12 @@ def parse_args(argv: Sequence[str]) -> Options | None:
 
     force = False
     seriously_force_on_prod = False
-    for flag in flags:
+    concurrency: int | None = None
+    remaining = iter(flags)
+    for flag in remaining:
         match flag:
+            case "--concurrency":
+                concurrency = _parse_concurrency(next(remaining, ""))
             case "--force":
                 force = True
             case "--seriously-force-on-prod":
@@ -255,13 +262,24 @@ def parse_args(argv: Sequence[str]) -> Options | None:
             case _:
                 raise UsageError(f"Unknown option: {flag}")
 
-    if command is Command.STATUS and (force or seriously_force_on_prod):
+    if command is Command.STATUS and (force or seriously_force_on_prod or concurrency is not None):
         raise UsageError("status takes no options.")
     if seriously_force_on_prod and command is Command.DEV:
         raise UsageError("--seriously-force-on-prod applies only to prod and all.")
     if seriously_force_on_prod and not force:
         raise UsageError("--seriously-force-on-prod also needs --force.")
-    return Options(command=command, force=force, seriously_force_on_prod=seriously_force_on_prod)
+    return Options(
+        command=command,
+        force=force,
+        seriously_force_on_prod=seriously_force_on_prod,
+        concurrency=_DEFAULT_CONCURRENCY if concurrency is None else concurrency,
+    )
+
+
+def _parse_concurrency(text: str) -> int:
+    if not re.fullmatch(r"[1-9][0-9]?", text):
+        raise UsageError("--concurrency needs a number from 1 to 99, such as --concurrency 1.")
+    return int(text)
 
 
 def group_of(stack_name: str) -> Group:
@@ -454,10 +472,11 @@ def deploy(options: Options) -> None:
         raise DeployError("cdk synth failed. Nothing was deployed.")
     _prune_unused_assets()
 
-    # The CDK deploys at most _CONCURRENCY stacks at one time, and it still deploys each stack after its dependencies.
+    # The CDK deploys each stack after its dependencies, whatever the concurrency.
+    concurrency = str(options.concurrency)
     for batch in deploy_batches(options.command, _synthesized_stacks()):
         _step(f"Deploy {', '.join(batch)}")
-        command = ["npx", "cdk", "deploy", "--app", "cdk.out", "--exclusively", "--concurrency", _CONCURRENCY, *batch]
+        command = ["npx", "cdk", "deploy", "--app", "cdk.out", "--exclusively", "--concurrency", concurrency, *batch]
         if not _stream(command, _INFRA):
             raise DeployError("cdk deploy failed. Run ./deploy.sh status to see what each stage runs now.")
 

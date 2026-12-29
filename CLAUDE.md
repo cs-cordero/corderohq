@@ -14,6 +14,7 @@ usual tasks.
 
 - `infra/` — AWS CDK infrastructure (TypeScript 5.x, Node.js)
 - `lambda/` — Lambda function code (Python 3.13)
+    - `lambda/renderer/` — The container image of the HSA render Lambda (Chromium)
 - `web/` — All frontend source, one folder for each app. `web/` is one npm workspace with one
   lockfile, one ESLint config, and one Prettier config. Run `npm install` and the checks from `web/`.
     - `web/hsa/` — React frontend for the HSA app
