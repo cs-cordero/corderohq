@@ -20,11 +20,18 @@ _CSS_URL_PATTERN = re.compile(r"""url\(\s*(['"]?)(.*?)\1\s*\)""", re.IGNORECASE)
 _HIDDEN_PATTERN = re.compile(r"display\s*:\s*none", re.IGNORECASE)
 _TINY_SIZE_PATTERN = re.compile(r"^\s*[01](?:px)?\s*$", re.IGNORECASE)
 
+# The mark that a mail client puts before the subject of a forward. "Fwd: Re: Bill" becomes "Re: Bill".
+_FORWARD_PREFIX_PATTERN = re.compile(r"^\s*(?:fwd?\s*:\s*)+", re.IGNORECASE)
+
 _DOCUMENT = """\
 <!doctype html>
 <html><head><meta charset="utf-8"></head>
-<body style="font-family: Arial, sans-serif">{body}</body></html>
+<body style="font-family: Arial, sans-serif">{subject}{body}</body></html>
 """
+_SUBJECT = (
+    '<div style="font: bold 16px Arial, sans-serif; color: #000; background: #fff; border-bottom: 1px solid #888; '
+    'padding-bottom: 8px; margin-bottom: 16px">{subject}</div>\n'
+)
 _PLAIN_TEXT = '<div style="white-space: pre-wrap; overflow-wrap: anywhere">{text}</div>'
 _MISSING_IMAGE = (
     '<span style="display: inline-block; border: 1px dashed #888; padding: 8px; '
@@ -55,7 +62,21 @@ def build_email_document(parsed: ParsedEmail) -> str | None:
         return None
     images = download_images(remote_urls)
     body, _ = _rewrite(parsed, inline, images.get)
-    return _DOCUMENT.format(body=body)
+    return _DOCUMENT.format(subject=_subject_line(parsed), body=body)
+
+
+def _subject_line(parsed: ParsedEmail) -> str:
+    """Return the markup of the original subject, or an empty string if the body already shows it.
+
+    Some mail clients copy the subject of the original email into the body of a forward, and others do not. The Proton
+    web app does, and the Proton phone app does not.
+    """
+
+    subject = " ".join(_FORWARD_PREFIX_PATTERN.sub("", parsed.subject).split())
+    body = " ".join(parsed.body.split())
+    if not subject or f"subject: {subject}".lower() in body.lower():
+        return ""
+    return _SUBJECT.format(subject=html.escape(subject))
 
 
 def _rewrite(

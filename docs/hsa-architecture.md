@@ -138,7 +138,8 @@ an attachment shows an expense. This is also true for an expense that is not eli
 Claude are then:
 
 ```
-receipt Lambda   1. Makes one HTML document from the body (hsa/email_html.py)
+receipt Lambda   1. Makes one HTML document from the body (hsa/email_html.py), with the original subject at the
+                    top if the body does not already show it
                  2. Downloads the remote images, and puts each image in the HTML as data
                  3. Puts the HTML in render/{messageId}.html
                  4. Calls the render Lambda, and waits

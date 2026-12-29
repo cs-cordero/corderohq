@@ -19,9 +19,10 @@ def _png() -> bytes:
     return out.getvalue()
 
 
-def _html_email(markup: str, inline_image_id: str | None = None) -> bytes:
+def _html_email(markup: str, inline_image_id: str | None = None, subject: str = "") -> bytes:
     msg = EmailMessage()
     msg["From"] = "test@example.com"
+    msg["Subject"] = subject
     msg.set_content("The plain form")
     msg.add_alternative(markup, subtype="html")
     if inline_image_id:
@@ -37,8 +38,8 @@ def download() -> Iterator[MagicMock]:
         yield mock
 
 
-def _document(markup: str, inline_image_id: str | None = None) -> str:
-    document = build_email_document(parse_ses_email(_html_email(markup, inline_image_id)))
+def _document(markup: str, inline_image_id: str | None = None, subject: str = "") -> str:
+    document = build_email_document(parse_ses_email(_html_email(markup, inline_image_id, subject)))
     assert document is not None
     return document
 
@@ -127,3 +128,33 @@ def test_a_background_image_is_replaced_or_removed(download: MagicMock) -> None:
     assert '<td background="data:image/png;base64,YWJj">A' in document
     assert "<td>B" in document
     assert "background: none red" in document
+
+
+@pytest.mark.parametrize(
+    ("subject", "shown"),
+    [
+        ("Your receipt", "Your receipt"),
+        ("Fw: Your receipt", "Your receipt"),
+        ("FWD: fw: Your receipt", "Your receipt"),
+        ("Fwd: Re: Your bill", "Re: Your bill"),
+        ("Fw: Smith & Sons <Dental>", "Smith &amp; Sons &lt;Dental&gt;"),
+    ],
+)
+def test_the_original_subject_is_at_the_top(download: MagicMock, subject: str, shown: str) -> None:
+    document = _document("<p>Paid</p>", subject=subject)
+    assert f">{shown}</div>" in document
+    assert document.index(shown) < document.index("<p>Paid</p>")
+
+
+def test_a_subject_that_the_forward_already_shows_is_not_added(download: MagicMock) -> None:
+    markup = "<div>From: Clinic<br><b>Subject:</b> Your receipt<br>To: me</div><p>Paid</p>"
+    assert _document(markup, subject="Fw: Your receipt").count("Your receipt") == 1
+
+
+@pytest.mark.parametrize("subject", ["", "Fw: "])
+def test_an_empty_subject_adds_no_line(download: MagicMock, subject: str) -> None:
+    assert "border-bottom" not in _document("<p>Paid</p>", subject=subject)
+
+
+def test_a_subject_does_not_make_an_empty_body_a_receipt(download: MagicMock) -> None:
+    assert build_email_document(parse_ses_email(_html_email("<p> </p>", subject="Fw: Your receipt"))) is None
