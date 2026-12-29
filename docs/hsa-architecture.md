@@ -125,10 +125,17 @@ Email --> SES (corderohq-inbound) --> S3 (raw-emails/) + receipt Lambda
 
 An email receipt goes into the ledger at once, with no review step.
 
-### An email with no attachment
+### A receipt in the email body
 
-When an email has no attachment, its body becomes the receipt. An image that the HTML body shows
-inline, such as a logo, does not count as an attachment. The steps before Claude are then:
+The app reads the attachments first. It reads the body in these two cases only:
+
+- The email has no attachment. An image that the HTML body shows inline, such as a logo, does not count
+  as an attachment.
+- The app read every attachment, and Claude found no expense in any of them.
+
+An email can hold the same receipt in its body and in an attachment, so the app does not read both when
+an attachment shows an expense. This is also true for an expense that is not eligible. The steps before
+Claude are then:
 
 ```
 receipt Lambda   1. Makes one HTML document from the body (hsa/email_html.py)
@@ -144,6 +151,9 @@ The app then does three more things for this type of receipt:
 - It keeps the raw email at `email-sources/{year}/`, with the same name as the PDF.
 - It writes "Made from the email body" in the Notes column of each row, and in the notification.
 - It sends a "Not Accepted" notification if the body is empty, or if Claude finds no expense in it.
+
+The app cannot read some file types, such as HEIC and Word. It skips such a file, and a notification
+names it. A PGP signature or key gets no notification.
 
 Claude reads the PDF, and not the HTML. An unreadable PDF thus gives no amount, provider, or date,
 and the app rejects it.
@@ -259,8 +269,8 @@ The server checks every rule that the page checks, and returns `400` when a rule
 `process_receipt` accepts two kinds of event:
 
 - **SES events**, from email. It checks the SPF, DKIM, and DMARC verdicts, gets the raw email from S3,
-  compares the sender against the allowed senders, and reads each attachment. If there is no
-  attachment, it reads the body.
+  compares the sender against the allowed senders, and reads each attachment. If no attachment
+  shows an expense, it reads the body.
 - **`web-analyze` events**, from the API. It reads the uploaded file, and returns the entries for
   the review, or the URI of a stored receipt.
 
@@ -359,7 +369,8 @@ developer. Only the email path sends these messages.
 |---|---|
 | HSA Receipt Archived | A receipt goes into the ledger |
 | HSA Receipt Not Eligible | Claude rejects a receipt |
-| HSA Receipt Not Accepted | The receipt is over a limit, or an email with no attachment holds no receipt |
+| HSA Receipt Not Accepted | The receipt is over a limit, or the app finds no expense in an email |
+| HSA File Not Read | An email has a file of a type that the app cannot read |
 | HSA Receipt Processing Failed | The app cannot read an attachment |
 
 ### `corderohq-alerts` — the shared alert topic

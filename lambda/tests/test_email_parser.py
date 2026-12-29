@@ -332,3 +332,24 @@ def test_body_parts_reads_an_email_that_is_attached_to_an_email() -> None:
         ("See below", False),
         ("<p>You paid $5</p>", True),
     ]
+
+
+def test_skipped_files_names_each_file_that_the_app_cannot_read(make_mime_email: Callable[..., bytes]) -> None:
+    raw = make_mime_email(
+        attachments=[
+            ("photo.heic", "image/heic", b"x"),
+            ("receipt.pdf", "application/pdf", b"x"),
+            ("bill.docx", "application/octet-stream", b"x"),
+        ]
+    )
+    assert parse_ses_email(raw).skipped_files == ["photo.heic", "bill.docx"]
+
+
+def test_skipped_files_has_no_signature_file(make_mime_email: Callable[..., bytes]) -> None:
+    raw = make_mime_email(
+        attachments=[
+            ("signature.asc", "application/pgp-signature", b"x"),
+            ("publickey.asc", "application/pgp-keys", b"x"),
+        ]
+    )
+    assert parse_ses_email(raw).skipped_files == []

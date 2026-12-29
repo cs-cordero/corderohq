@@ -24,7 +24,7 @@ interface HsaReceiptsStackProps extends cdk.StackProps {
 /**
  * The receipt processing of one stage. The receipt Lambda reads a receipt with Claude, makes the
  * PDF/A, and writes to the ledger. Two paths call it: SES for an email, and the HSA API for a web
- * upload. The render Lambda makes a PDF from an email body, for an email with no attachment.
+ * upload. The render Lambda makes a PDF from an email body, if no attachment shows an expense.
  *
  * The SES rule goes into the shared rule set `corderohq-inbound` of PlatformStack. That rule set is
  * active only after the cutover, so email to a stage works only after that.

@@ -14,6 +14,7 @@ from corderohq.aws.sns import (
     notify_limit,
     notify_no_receipt,
     notify_rejection,
+    notify_skipped_files,
     notify_success,
 )
 from corderohq.aws.ssm import get_ssm_param
@@ -99,11 +100,25 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
     api_key = get_ssm_param(SSM_API_KEY_PARAM)
     patients = _patients()
 
-    if not parsed.has_true_attachment:
+    response = None
+    if parsed.has_true_attachment:
+        response = _handle_attachments(parsed, force_store, api_key, patients)
+    if response is None:
         response = _handle_email_body(parsed, raw_email, message_id, force_store, api_key, patients)
-        tag_raw_email(BUCKET_NAME, raw_email_key)
-        return response
 
+    tag_raw_email(BUCKET_NAME, raw_email_key)
+    if parsed.skipped_files:
+        LOGGER.warning("The app cannot read these files: %s", parsed.skipped_files)
+        notify_skipped_files(parsed.skipped_files)
+    return response
+
+
+def _handle_attachments(
+    parsed: ParsedEmail, force_store: bool, api_key: str, patients: tuple[str, ...]
+) -> dict[str, Any] | None:
+    """Read each attachment as a receipt. Return None if the app read all of them and none shows an expense."""
+
+    found_expense = False
     failed_attachments: list[str] = []
     for i, attachment in enumerate(parsed.attachments):
         LOGGER.info(
@@ -124,12 +139,11 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
                 bucket=BUCKET_NAME,
                 patients=patients,
             )
+            found_expense = found_expense or bool(result.entries or result.rejections)
             _send_notifications(result)
         except Exception as exc:
             _report_failure(attachment.filename, exc)
             failed_attachments.append(attachment.filename)
-
-    tag_raw_email(BUCKET_NAME, raw_email_key)
 
     if failed_attachments:
         body = f"Failed attachments: {', '.join(failed_attachments)}"
@@ -137,7 +151,7 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
             return {"statusCode": 500, "body": body}
         return {"statusCode": 207, "body": body}
 
-    return {"statusCode": 200, "body": "Processed"}
+    return {"statusCode": 200, "body": "Processed"} if found_expense else None
 
 
 def _handle_email_body(
@@ -148,16 +162,20 @@ def _handle_email_body(
     api_key: str,
     patients: tuple[str, ...],
 ) -> dict[str, Any]:
-    """Make a PDF from the body of an email that has no attachment, and read it as a receipt."""
+    """Make a PDF from the body of an email, and read it as a receipt.
 
-    LOGGER.info("The email has no attachment, so its body becomes the receipt")
+    The app reads the body only if no attachment shows an expense. An email can hold the same receipt in its body
+    and in an attachment, and the ledger must get it one time.
+    """
+
+    LOGGER.info("No attachment shows an expense, so the app reads the email body as the receipt")
 
     try:
         document = build_email_document(parsed)
         if document is None:
             LOGGER.warning("The email body is empty")
-            notify_no_receipt("The email has no attachment, and its body is empty.")
-            return {"statusCode": 400, "body": "No attachments, and an empty body"}
+            notify_no_receipt("The email body is empty, and the app found no expense in an attachment.")
+            return {"statusCode": 400, "body": "No expense in an attachment, and an empty body"}
 
         result = process_attachment(
             data=render_html_to_pdf(RENDERER_FUNCTION_NAME, BUCKET_NAME, message_id, document),
@@ -170,7 +188,7 @@ def _handle_email_body(
             email_source=raw_email,
         )
         if not result.entries and not result.rejections:
-            notify_no_receipt("The email has no attachment, and its body shows no expense.")
+            notify_no_receipt("The app found no expense in the email body or in an attachment.")
         _send_notifications(result)
     except Exception as exc:
         _report_failure(_EMAIL_BODY_NAME, exc)

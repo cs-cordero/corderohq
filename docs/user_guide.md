@@ -225,7 +225,10 @@ If the receipt is the email itself, forward that email with no attachment. The a
 the body, and writes "Made from the email body" in the Notes column. Look at these PDFs from time to
 time. The app also keeps the raw email in S3, under `email-sources/`.
 
-If the email has an attachment, the app reads the attachment and ignores the body.
+If the email has an attachment, the app reads the attachment first. It reads the body only if no
+attachment shows an expense. If the body and an attachment are two different receipts, send two emails.
+
+The app cannot read a HEIC photo or a Word file. A notification names each file that the app skipped.
 
 To store a receipt that Claude rejects, send the email again with `FORCE_STORE` in the body.
 

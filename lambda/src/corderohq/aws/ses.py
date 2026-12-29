@@ -15,6 +15,17 @@ from corderohq.hsa.limits import RECEIPT_CONTENT_TYPES
 # the body carries the FORCE_STORE flag. An HTML-only email left the body empty before.
 _TEXT_CONTENT_TYPES = frozenset({"text/plain", "text/html"})
 
+# The files that a mail client adds to sign or encrypt an email. The sender did not attach them.
+_SECURITY_CONTENT_TYPES = frozenset(
+    {
+        "application/pgp-encrypted",
+        "application/pgp-keys",
+        "application/pgp-signature",
+        "application/pkcs7-signature",
+        "application/x-pkcs7-signature",
+    }
+)
+
 # A tag that ends a line becomes a newline. The quote search below reads the body line by line,
 # and an HTML body can hold its whole text on one line.
 _HTML_LINE_BREAK_PATTERN = re.compile(r"<br\s*/?>|</(?:p|div|li|tr|h[1-6]|blockquote)\s*>", re.IGNORECASE)
@@ -70,6 +81,8 @@ class ParsedEmail:
     attachments: list["Attachment"]
     body_parts: list["BodyPart"] = field(default_factory=list)
     """The parts that a mail client shows, in order, with their markup. The quoted chain is included."""
+    skipped_files: list[str] = field(default_factory=list)
+    """The names of the attached files that the app cannot read, such as a Word file."""
 
     @property
     def has_true_attachment(self) -> bool:
@@ -106,6 +119,7 @@ def parse_ses_email(raw_email: bytes) -> ParsedEmail:
     body_parts: list[str] = []
     top_body_parts: list[str] = []
     attachments: list[Attachment] = []
+    skipped: list[tuple[str, str]] = []
 
     for part in msg.walk():
         content_type = part.get_content_type()
@@ -126,10 +140,13 @@ def parse_ses_email(raw_email: bytes) -> ParsedEmail:
             payload = part.get_payload(decode=True)
             if isinstance(payload, bytes):
                 filename = part.get_filename() or f"attachment.{content_type.split('/')[-1]}"
-                content_id = str(part.get("Content-ID", "")).strip().strip("<>")
                 attachments.append(
-                    Attachment(filename=filename, content_type=content_type, data=payload, content_id=content_id)
+                    Attachment(filename=filename, content_type=content_type, data=payload, content_id=_content_id(part))
                 )
+        elif not part.is_multipart() and content_type not in _SECURITY_CONTENT_TYPES:
+            filename = part.get_filename()
+            if filename:
+                skipped.append((filename, _content_id(part)))
 
     shown_parts = list(_shown_parts(msg))
     shown_ids = {
@@ -143,7 +160,12 @@ def parse_ses_email(raw_email: bytes) -> ParsedEmail:
         top_body=_strip_quoted_lines("\n".join(top_body_parts)),
         attachments=[replace(a, inline=a.content_id in shown_ids) for a in attachments],
         body_parts=shown_parts,
+        skipped_files=[filename for filename, content_id in skipped if content_id not in shown_ids],
     )
+
+
+def _content_id(part: Message) -> str:
+    return str(part.get("Content-ID", "")).strip().strip("<>")
 
 
 def _shown_parts(part: Message) -> Iterator[BodyPart]:
