@@ -205,9 +205,7 @@ def _slug(result: EligibilityResult) -> str:
     return result.short_description
 
 
-def _to_entry(
-    result: EligibilityResult, patients: tuple[str, ...], receipt_uri: str, notes: str = ""
-) -> LedgerEntry:
+def _to_entry(result: EligibilityResult, patients: tuple[str, ...], receipt_uri: str, notes: str = "") -> LedgerEntry:
     service_date = parse_date(result.service_date)
     payment_date = parse_date(result.payment_date)
     if service_date is None and payment_date is None:

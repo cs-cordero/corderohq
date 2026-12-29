@@ -2,7 +2,7 @@ import logging
 import urllib.request
 from typing import Any
 
-from playwright.sync_api import Page, Route, sync_playwright  # ty: ignore[unresolved-import]
+from playwright.sync_api import Page, Route, sync_playwright  # ty: ignore[import-not-found]
 
 _LOGGER = logging.getLogger(__name__)
 _LOGGER.setLevel(logging.INFO)

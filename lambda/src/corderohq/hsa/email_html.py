@@ -157,7 +157,7 @@ class _Rewriter(HTMLParser):
             color = dict(attrs).get("bgcolor")
             if color:
                 style = dict(new_attrs).get("style") or ""
-                new_attrs = [(name, value) for name, value in new_attrs if name != "style"]
+                new_attrs = [(name, value) for name, value in new_attrs if name not in ("style", "bgcolor")]
                 new_attrs.append(("style", f"background-color: {color}; {style}"))
         self.output.append(_tag(tag, new_attrs))
 

@@ -25,7 +25,8 @@ def _html_email(markup: str, inline_image_id: str | None = None) -> bytes:
     msg.set_content("The plain form")
     msg.add_alternative(markup, subtype="html")
     if inline_image_id:
-        html_part = msg.get_payload()[1]
+        html_part = msg.get_body(("html",))
+        assert html_part is not None
         html_part.add_related(_png(), "image", "png", cid=f"<{inline_image_id}>")
     return msg.as_bytes()
 
