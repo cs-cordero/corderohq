@@ -2,6 +2,8 @@
 
 from collections.abc import Callable
 
+import pytest
+
 from corderohq.aws.ses import parse_ses_email
 
 
@@ -353,3 +355,34 @@ def test_skipped_files_has_no_signature_file(make_mime_email: Callable[..., byte
         ]
     )
     assert parse_ses_email(raw).skipped_files == []
+
+
+@pytest.mark.parametrize(
+    ("data", "content_type"),
+    [
+        (b"%PDF-1.7 data", "application/pdf"),
+        (b"\xff\xd8\xff\xe0 data", "image/jpeg"),
+        (b"\x89PNG\r\n\x1a\n data", "image/png"),
+        (b"GIF89a data", "image/gif"),
+        (b"RIFF\x00\n\x00\x00WEBPVP8 ", "image/webp"),
+    ],
+)
+def test_a_receipt_with_a_general_label_gets_its_type_from_the_data(
+    make_mime_email: Callable[..., bytes], data: bytes, content_type: str
+) -> None:
+    parsed = parse_ses_email(make_mime_email(attachments=[("receipt", "application/octet-stream", data)]))
+    assert [(a.content_type, a.data) for a in parsed.attachments] == [(content_type, data)]
+    assert parsed.skipped_files == []
+
+
+def test_a_pdf_that_the_body_links_to_is_a_true_attachment() -> None:
+    from email.message import EmailMessage
+
+    msg = EmailMessage()
+    msg.set_content('<a href="cid:bill@x">Your bill</a>', subtype="html")
+    msg.add_related(b"%PDF-1.7", "application", "pdf", cid="<bill@x>", filename="bill.pdf")
+
+    parsed = parse_ses_email(msg.as_bytes())
+
+    assert not parsed.attachments[0].inline
+    assert parsed.has_true_attachment

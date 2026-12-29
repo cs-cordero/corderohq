@@ -22,6 +22,20 @@ _MARGIN = "0.5in"
 # at this scale loses its right edge.
 _MIN_SCALE = 0.5
 
+# A phone photo can be 3000 pixels wide, and no permitted scale fits that. This code makes such an image as wide as
+# the page. It changes no other image, because a rule for all images would also stretch the small spacer images.
+_SHRINK_WIDE_IMAGES = """
+(pageWidth) => {
+    for (const image of document.images) {
+        if (image.getBoundingClientRect().width > pageWidth) {
+            image.style.setProperty("width", `${pageWidth}px`, "important");
+            image.style.setProperty("min-width", "0", "important");
+            image.style.setProperty("height", "auto", "important");
+        }
+    }
+}
+"""
+
 
 def render(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Read an HTML document from `html_url`, and write it as a PDF to `pdf_url`.
@@ -49,6 +63,7 @@ def _to_pdf(html: str) -> bytes:
             # An email has the styles of a screen, and not of a printer.
             page.emulate_media(media="screen")
             page.set_content(html, wait_until="load")
+            page.evaluate(_SHRINK_WIDE_IMAGES, _PAGE_WIDTH)
             return page.pdf(
                 format="Letter",
                 print_background=True,

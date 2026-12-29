@@ -26,6 +26,15 @@ _SECURITY_CONTENT_TYPES = frozenset(
     }
 )
 
+# The first bytes of each file type that the app reads. Some mail clients label a PDF as application/octet-stream.
+_FILE_SIGNATURES = (
+    (re.compile(rb"%PDF-"), "application/pdf"),
+    (re.compile(rb"\xff\xd8\xff"), "image/jpeg"),
+    (re.compile(rb"\x89PNG\r\n\x1a\n"), "image/png"),
+    (re.compile(rb"GIF8[79]a"), "image/gif"),
+    (re.compile(rb"RIFF.{4}WEBP", re.DOTALL), "image/webp"),
+)
+
 # A tag that ends a line becomes a newline. The quote search below reads the body line by line,
 # and an HTML body can hold its whole text on one line.
 _HTML_LINE_BREAK_PATTERN = re.compile(r"<br\s*/?>|</(?:p|div|li|tr|h[1-6]|blockquote)\s*>", re.IGNORECASE)
@@ -136,16 +145,22 @@ def parse_ses_email(raw_email: bytes) -> ParsedEmail:
                 else:
                     body_parts.append(raw_text)
                     top_body_parts.append(raw_text)
-        elif content_type in RECEIPT_CONTENT_TYPES:
-            payload = part.get_payload(decode=True)
-            if isinstance(payload, bytes):
-                filename = part.get_filename() or f"attachment.{content_type.split('/')[-1]}"
-                attachments.append(
-                    Attachment(filename=filename, content_type=content_type, data=payload, content_id=_content_id(part))
-                )
         elif not part.is_multipart() and content_type not in _SECURITY_CONTENT_TYPES:
+            payload = part.get_payload(decode=True)
+            if not isinstance(payload, bytes):
+                continue
             filename = part.get_filename()
-            if filename:
+            receipt_type = content_type if content_type in RECEIPT_CONTENT_TYPES else _type_from_data(payload)
+            if receipt_type:
+                attachments.append(
+                    Attachment(
+                        filename=filename or f"attachment.{receipt_type.split('/')[-1]}",
+                        content_type=receipt_type,
+                        data=payload,
+                        content_id=_content_id(part),
+                    )
+                )
+            elif filename:
                 skipped.append((filename, _content_id(part)))
 
     shown_parts = list(_shown_parts(msg))
@@ -158,10 +173,19 @@ def parse_ses_email(raw_email: bytes) -> ParsedEmail:
         subject=subject,
         body="\n".join(body_parts),
         top_body=_strip_quoted_lines("\n".join(top_body_parts)),
-        attachments=[replace(a, inline=a.content_id in shown_ids) for a in attachments],
+        # An HTML body can link to a PDF by its Content-ID, but it cannot show the PDF.
+        attachments=[
+            replace(a, inline=a.content_type.startswith("image/") and a.content_id in shown_ids) for a in attachments
+        ],
         body_parts=shown_parts,
         skipped_files=[filename for filename, content_id in skipped if content_id not in shown_ids],
     )
+
+
+def _type_from_data(data: bytes) -> str | None:
+    """Return the content type of a file that the app can read, or None for another file."""
+
+    return next((content_type for signature, content_type in _FILE_SIGNATURES if signature.match(data)), None)
 
 
 def _content_id(part: Message) -> str:
