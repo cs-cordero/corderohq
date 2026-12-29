@@ -11,6 +11,9 @@ _GS_BINARY = os.environ.get("GS_BINARY", "/var/task/bin/gs")
 _GS_LIBRARY_PATH = os.environ.get("GS_LIBRARY_PATH", "/var/task/lib")
 _GS_RESOURCE_PATH = os.environ.get("GS_RESOURCE_PATH", "/var/task/share/Resource/Init:/var/task/share/lib")
 
+# A normal receipt takes a few seconds. A file that takes longer than this must not use all the time of the Lambda.
+_GS_TIMEOUT_SECONDS = 60
+
 _CONTENT_TYPE_SUFFIX = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
@@ -66,6 +69,7 @@ def convert_to_pdfa(data: bytes, content_type: str) -> bytes:
             ],
             capture_output=True,
             env=_gs_env(),
+            timeout=_GS_TIMEOUT_SECONDS,
         )
         if result.returncode != 0:
             raise RuntimeError(
@@ -96,6 +100,7 @@ def get_page_count(pdf_data: bytes) -> int:
             ],
             capture_output=True,
             env=_gs_env(),
+            timeout=_GS_TIMEOUT_SECONDS,
         )
         if result.returncode != 0:
             raise RuntimeError(

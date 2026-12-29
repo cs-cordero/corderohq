@@ -1,11 +1,12 @@
 """Tests for pdf module."""
 
 import os
+import subprocess
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from corderohq.hsa.pdf import convert_to_pdfa
+from corderohq.hsa.pdf import convert_to_pdfa, get_page_count
 
 
 def _successful_run() -> MagicMock:
@@ -110,3 +111,13 @@ def test_ghostscript_failure_raises_with_stderr(mock_run: MagicMock) -> None:
         pytest.raises(RuntimeError, match="something went wrong"),
     ):
         convert_to_pdfa(b"pdf-input", "application/pdf")
+
+
+def test_each_ghostscript_step_has_a_time_limit() -> None:
+    timeout = subprocess.TimeoutExpired("gs", 60)
+    with patch("corderohq.hsa.pdf.subprocess.run", side_effect=timeout) as mock_run:
+        with pytest.raises(subprocess.TimeoutExpired):
+            convert_to_pdfa(b"pdf", "application/pdf")
+        with pytest.raises(subprocess.TimeoutExpired):
+            get_page_count(b"pdf")
+    assert [call[1]["timeout"] for call in mock_run.call_args_list] == [60, 60]

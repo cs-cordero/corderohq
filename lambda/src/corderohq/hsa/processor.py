@@ -12,6 +12,7 @@ from datetime import date
 from corderohq.aws.s3 import store_email_source, store_pending, store_receipt
 from corderohq.claude_client import EligibilityResult, check_hsa_eligibility
 from corderohq.hsa.fields import UNKNOWN_PATIENT, Category
+from corderohq.hsa.images import check_image_pixels
 from corderohq.hsa.ledger import LedgerEntry
 from corderohq.hsa.ledger_store import append_ledger_entries
 from corderohq.hsa.limits import EARLIEST_ELIGIBLE_DATE, MAX_PDF_PAGES, ReceiptLimitError, check_receipt_size
@@ -130,12 +131,20 @@ def analyze_for_review(
 
 def store_only(data: bytes, content_type: str, filename: str, bucket: str) -> str:
     """Convert to PDF/A and store in S3 with no Claude analysis and no ledger row. Return the S3 URI."""
-    check_receipt_size(filename, len(data))
+    _check_file(data, content_type, filename)
     pdf_data = convert_to_pdfa(data, content_type)
     name_stem = filename.rsplit(".", 1)[0] if "." in filename else filename
     receipt_uri = store_receipt(bucket, pdf_data, today().isoformat(), "Manual", name_stem)
     LOGGER.info("Store-only: archived %s at %s", filename, receipt_uri)
     return receipt_uri
+
+
+def _check_file(data: bytes, content_type: str, filename: str) -> None:
+    """Raise `ReceiptLimitError` if a file is too large, or if an image has too many pixels."""
+
+    check_receipt_size(filename, len(data))
+    if content_type.startswith("image/"):
+        check_image_pixels(filename, data)
 
 
 def _analyze(
@@ -147,7 +156,7 @@ def _analyze(
     patients: tuple[str, ...],
 ) -> _Analysis:
     """Check the limits, send the receipt to Claude, and split the results into eligible and rejected."""
-    check_receipt_size(filename, len(data))
+    _check_file(data, content_type, filename)
 
     if content_type == "application/pdf":
         page_count = get_page_count(data)

@@ -35,6 +35,7 @@ interface HsaReceiptsStackProps extends cdk.StackProps {
  * - SNS topic: hsa-notifications-{stage} (household results; the family subscribes by email)
  * - CloudWatch log group: /aws/lambda/hsa-receipt-archiver-{stage}
  * - Lambda function: hsa-receipt-archiver-{stage} (Python 3.13, Ghostscript bundled)
+ * - Lambda event invoke config: no automatic retry of hsa-receipt-archiver-{stage}
  * - IAM policy: S3 read/write on the data bucket, SSM GetParameter on /hsa/{stage}/*, SNS Publish on
  *   the household topic and the alert topic, and Invoke on the render Lambda
  * - CloudWatch log group: /aws/lambda/hsa-email-renderer-{stage}
@@ -160,6 +161,9 @@ export class HsaReceiptsStack extends cdk.Stack {
             }),
             memorySize: 1024,
             timeout: cdk.Duration.minutes(5),
+            // SES starts this function asynchronously, and AWS then runs a failed email again, two times by
+            // default. A second run would add the receipts of the first run to the ledger again.
+            retryAttempts: 0,
             logGroup,
             // `LD_LIBRARY_PATH` and `GS_LIB` are absent on purpose. The Ghostscript libraries
             // in `/var/task/lib` include a `libcrypto.so.3` from the build image. A

@@ -232,6 +232,9 @@ time. The app also keeps the raw email in S3, under `email-sources/`.
 If the email has an attachment, the app reads the attachment first. It reads the body only if no
 attachment shows an expense. If the body and an attachment are two different receipts, send two emails.
 
+One email can have at most 3 attachments. With more, the app reads none of them, and sends a notification.
+An image can have at most 50 megapixels.
+
 The app cannot read a HEIC photo or a Word file. A notification names each file that the app skipped.
 
 To store a receipt that Claude rejects, send the email again with `FORCE_STORE` in the body.

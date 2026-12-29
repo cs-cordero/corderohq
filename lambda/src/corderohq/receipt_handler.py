@@ -20,7 +20,7 @@ from corderohq.aws.sns import (
 from corderohq.aws.ssm import get_ssm_param
 from corderohq.hsa.email_html import build_email_document
 from corderohq.hsa.fields import parse_patients
-from corderohq.hsa.limits import RECEIPT_CONTENT_TYPES, ReceiptLimitError
+from corderohq.hsa.limits import MAX_ATTACHMENTS, RECEIPT_CONTENT_TYPES, ReceiptLimitError
 from corderohq.hsa.processor import ProcessingResult, analyze_for_review, process_attachment, store_only
 from corderohq.util import get_env_var
 
@@ -116,15 +116,27 @@ def _handle_ses(event: dict[str, Any]) -> dict[str, Any]:
 def _handle_attachments(
     parsed: ParsedEmail, force_store: bool, api_key: str, patients: tuple[str, ...]
 ) -> dict[str, Any] | None:
-    """Read each attachment as a receipt. Return None if the app read all of them and none shows an expense."""
+    """Read each attachment as a receipt. Return None if the app read all of them and none shows an expense.
+
+    This skips the images that the body shows inline, such as the logos of a forwarded email.
+    """
+
+    attachments = [attachment for attachment in parsed.attachments if not attachment.inline]
+    if len(attachments) > MAX_ATTACHMENTS:
+        LOGGER.warning("The email has %d attachments, so the app reads none of them", len(attachments))
+        notify_limit(
+            f"The email has {len(attachments)} attachments. The app accepts at most {MAX_ATTACHMENTS} in one email, "
+            "so it read none of them. Send the receipts in more than one email."
+        )
+        return {"statusCode": 400, "body": "Too many attachments"}
 
     found_expense = False
     failed_attachments: list[str] = []
-    for i, attachment in enumerate(parsed.attachments):
+    for i, attachment in enumerate(attachments):
         LOGGER.info(
             "Attachment %d/%d: filename=%s, content_type=%s, size=%d bytes",
             i + 1,
-            len(parsed.attachments),
+            len(attachments),
             attachment.filename,
             attachment.content_type,
             len(attachment.data),
@@ -147,7 +159,7 @@ def _handle_attachments(
 
     if failed_attachments:
         body = f"Failed attachments: {', '.join(failed_attachments)}"
-        if len(failed_attachments) == len(parsed.attachments):
+        if len(failed_attachments) == len(attachments):
             return {"statusCode": 500, "body": body}
         return {"statusCode": 207, "body": body}
 

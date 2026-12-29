@@ -168,7 +168,7 @@ def test_passes_api_key(mock_anthropic_cls: MagicMock) -> None:
     mock_client.messages.create.return_value = _make_response([_single_eligible_item()])
 
     check_hsa_eligibility("my-secret-key", b"data", "image/jpeg", _PATIENTS)
-    mock_anthropic_cls.assert_called_once_with(api_key="my-secret-key")
+    mock_anthropic_cls.assert_called_once_with(api_key="my-secret-key", timeout=60.0, max_retries=1)
 
 
 @patch("corderohq.claude_client.anthropic.Anthropic")

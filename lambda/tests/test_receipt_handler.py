@@ -382,6 +382,7 @@ class _BodyMocks:
     success: MagicMock
     no_receipt: MagicMock
     skipped: MagicMock
+    limit: MagicMock
     failure: MagicMock
     detailed: MagicMock
     tag: MagicMock
@@ -400,6 +401,7 @@ def body_mocks() -> Iterator[_BodyMocks]:
         patch(f"{module}.notify_success") as success,
         patch(f"{module}.notify_no_receipt") as no_receipt,
         patch(f"{module}.notify_skipped_files") as skipped,
+        patch(f"{module}.notify_limit") as limit,
         patch(f"{module}.notify_failure") as failure,
         patch(f"{module}.notify_detailed_failure") as detailed,
         patch(f"{module}.tag_raw_email") as tag,
@@ -407,7 +409,7 @@ def body_mocks() -> Iterator[_BodyMocks]:
         parse.return_value = _make_parsed_email(attachments=[])
         parse.return_value.body_parts = [BodyPart("You paid $5", is_html=False)]
         process.return_value = ProcessingResult(entries=[_sample_entry()], rejections=[], receipt_s3_uri="s3://x")
-        yield _BodyMocks(parse, render, process, success, no_receipt, skipped, failure, detailed, tag)
+        yield _BodyMocks(parse, render, process, success, no_receipt, skipped, limit, failure, detailed, tag)
 
 
 class TestEmailBody:
@@ -481,6 +483,21 @@ class TestEmailBody:
 
         body_mocks.render.assert_not_called()
         body_mocks.no_receipt.assert_not_called()
+
+    @pytest.mark.parametrize(("count", "reads"), [(3, 3), (4, 0), (50, 0)])
+    def test_an_email_has_at_most_three_attachments(self, body_mocks: _BodyMocks, count: int, reads: int) -> None:
+        logos = [Attachment(f"logo{i}.png", "image/png", b"x", f"logo{i}", inline=True) for i in range(5)]
+        receipts = [Attachment(f"r{i}.pdf", "application/pdf", b"x") for i in range(count)]
+        body_mocks.parse.return_value.attachments = logos + receipts
+
+        from corderohq.receipt_handler import _handle
+
+        _handle(_make_ses_event())
+
+        assert body_mocks.process.call_count == reads
+        assert body_mocks.limit.call_count == (0 if reads else 1)
+        body_mocks.render.assert_not_called()
+        body_mocks.tag.assert_called_once()
 
     def test_a_rejected_attachment_skips_the_body(self, body_mocks: _BodyMocks) -> None:
         body_mocks.parse.return_value.attachments = [Attachment("r.pdf", "application/pdf", b"x")]

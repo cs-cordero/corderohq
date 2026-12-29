@@ -26,6 +26,10 @@ logger = logging.getLogger(__name__)
 # A receipt comes as an image or as a PDF, so the model must accept both.
 _RECEIPT_NEEDS = frozenset({Capability.IMAGE_INPUT, Capability.PDF_INPUT})
 
+# The default of the SDK is 10 minutes, and the receipt Lambda stops after 5.
+_CLAUDE_TIMEOUT_SECONDS = 60.0
+_CLAUDE_RETRIES = 1
+
 _SYSTEM_PROMPT_TEMPLATE = """\
 You are an HSA (Health Savings Account) eligibility expert. Analyze the provided receipt \
 or statement and determine which expenses are HSA-eligible.
@@ -124,7 +128,7 @@ def check_hsa_eligibility(
     Returns a list of results — one per transaction found in the document.
     Supports both images and PDFs. `patients` is the patient list from `parse_patients`.
     """
-    client = anthropic.Anthropic(api_key=api_key)
+    client = anthropic.Anthropic(api_key=api_key, timeout=_CLAUDE_TIMEOUT_SECONDS, max_retries=_CLAUDE_RETRIES)
 
     if content_type in IMAGE_CONTENT_TYPES:
         attachment_data, content_type = prepare_image_for_claude(attachment_data, content_type)

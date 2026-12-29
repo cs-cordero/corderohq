@@ -153,6 +153,10 @@ The app then does three more things for this type of receipt:
 - It writes "Made from the email body" in the Notes column of each row, and in the notification.
 - It sends a "Not Accepted" notification if the body is empty, or if Claude finds no expense in it.
 
+An email can have at most 3 attachments, without the inline images. With more, the app reads none of them,
+and sends a "Not Accepted" notification. AWS does not run a failed email again, because a second run would
+add the same receipts to the ledger again.
+
 The app cannot read some file types, such as HEIC and Word. It skips such a file, and a notification
 names it. A PGP signature or key gets no notification.
 
