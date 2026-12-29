@@ -17,5 +17,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && playwright install --only-shell chromium \
     && chmod -R a+rX /opt/browsers
 
+# Playwright then writes the messages of Chromium to the log. Without them, a crash gives no reason.
+ENV DEBUG=pw:browser
+
 COPY render_handler.py ${LAMBDA_TASK_ROOT}/
 CMD ["render_handler.render"]

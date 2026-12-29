@@ -12,7 +12,10 @@ _RENDER_TIMEOUT_MS = 30_000
 
 # Lambda gives Chromium no user namespaces and no /dev/shm, so its own sandbox cannot start. The function has no
 # permission on any AWS resource, and the page gets no JavaScript and no network.
-_CHROMIUM_ARGS = ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"]
+# The zygote is the process that Chromium copies to start each page process. Lambda blocks a step of the zygote, and the
+# page process then crashes. Docker permits that step, so a local container does not show the crash. Without the zygote,
+# Chromium starts each page process directly.
+_CHROMIUM_ARGS = ["--no-sandbox", "--no-zygote", "--disable-gpu", "--disable-dev-shm-usage"]
 
 # The width of a Letter page in CSS pixels, without the two margins of 0.5 inch.
 _PAGE_WIDTH = 720
